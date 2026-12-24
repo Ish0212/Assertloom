@@ -6,27 +6,25 @@ Assertloom can send one [traceroot](https://traceroot.ai) trace per `generate` r
 TRACEROOT_API_KEY=... assertloom generate src/cart.ts --trace
 ```
 
-For a self-hosted traceroot instance:
+For a self-hosted instance, use the host flag or set `TRACEROOT_HOST_URL`.
 
 ```bash
-TRACEROOT_API_KEY=... TRACEROOT_HOST_URL=http://localhost:8000 assertloom generate src/cart.ts --trace
-# or
-assertloom generate src/cart.ts --trace --trace-host http://localhost:8000
+TRACEROOT_API_KEY=... assertloom generate src/cart.ts --trace --trace-host http://localhost:8000
 ```
 
 ## What is in a trace
 
-One trace per run, with spans for the whole command, analysis, test generation, each model call (`llm.generate`, `llm.repair`), the initial Jest run, each repair attempt and its Jest run, and writing output.
+Each run gets a trace with spans for the command, analysis, test generation, model calls (`llm.generate` and `llm.repair`), Jest runs, repair attempts and output writes.
 
-Metadata is counts and outcomes: provider, model, file extension and a hash of the file basename, exported function count, mocked and kept-real dependency counts, generated case counts by category, pass/fail/skip counts, failure category counts, repair attempt number, before/after counts, stop reason, token usage, Assertloom's estimated cost, and durations.
+The trace includes the provider, model, file extension and a hash of the file basename. It records counts of exported functions, mocked and real dependencies, generated cases, test results and failure categories. Repair spans include the attempt number and before/after counts. The trace also records the stop reason, durations and token usage. Assertloom omits the estimated cost when the model has no known price.
 
-The trace ID is printed at the end of the run and included in `--report` JSON under `tracing.traceId`.
+The CLI prints the trace ID at the end of the run. When it writes a JSON report with `--report`, the ID appears under `tracing.traceId`.
 
-## What never leaves the machine
+## What tracing excludes
 
-No source code, prompts, generated test code, failure message bodies, stack traces, file paths, function names, API keys, or secrets are sent. Every span is created with input and output capture disabled, model auto-instrumentation is disabled (Assertloom records manual provider-boundary spans instead, so OpenAI, Anthropic, and OpenAI-compatible providers are covered the same way), and a redaction hook scrubs secret-like values and home-directory paths from span attributes as a second layer.
+Tracing does not change the request to your chosen model provider. Assertloom disables automatic model instrumentation and span input/output capture. It exports only its own spans for the current run. Trace payloads exclude source code, prompts, generated tests, failure messages, stack traces, file paths and function names. The traceroot API key authenticates the request to the configured host.
 
-The traceroot SDK normally auto-detects the git repository and commit of the directory it runs in. For Assertloom that directory is your project, so Assertloom overrides git repo and ref with `redacted/redacted` and `redacted` placeholders. Your target repository and commit are not sent.
+Assertloom replaces the SDK's Git repository, commit and source location with placeholders. Model and environment labels must be short identifiers. Path-like labels (including `org/model`) and recognized credentials appear as `redacted`. Use non-sensitive labels. The export filter also drops exception text, status descriptions and other free-form text attributes.
 
 ## Environment variables
 
@@ -40,4 +38,4 @@ The traceroot SDK normally auto-detects the git repository and commit of the dir
 
 ## Failure behavior
 
-Tracing fails open. A missing key, an unreachable host, or an SDK error never fails generation, repair, or the exit code. Assertloom flushes and shuts tracing down in a `finally` block so CLI exit paths do not drop spans.
+Tracing is best effort. A missing key, an unreachable host or an SDK error leaves the command result unchanged. Assertloom shuts down the exporter before exiting. A printed trace ID identifies the run even if the host could not receive the trace.

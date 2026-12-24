@@ -1,16 +1,18 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { OpenAICompatibleProvider } from "../src/ai/openaiCompatible.js";
+import { createProgram } from "../src/cli/program.js";
 import {
   initTracing,
   isTracingEnabled,
   llmMetadata,
   redactTraceAttributes,
   repairAttemptMetadata,
-  resetTracingForTests,
   rootMetadata,
   runMetadata,
   shutdownTracing,
   traceSpan,
   updateLlmSpan,
+  updateSpanMetadata,
 } from "../src/tracing/index.js";
 
 function fakeSdk(overrides: Record<string, unknown> = {}) {
@@ -18,6 +20,8 @@ function fakeSdk(overrides: Record<string, unknown> = {}) {
   const updates: unknown[] = [];
   const sdk = {
     TraceRoot: {
+      isInitialized: () => false,
+      isTracingActive: () => true,
       initialize: vi.fn(),
       shutdown: vi.fn(async () => {}),
     },
@@ -34,7 +38,8 @@ function fakeSdk(overrides: Record<string, unknown> = {}) {
 
 afterEach(async () => {
   await shutdownTracing();
-  resetTracingForTests();
+  vi.doUnmock("@traceroot-ai/traceroot");
+  vi.unstubAllEnvs();
   vi.restoreAllMocks();
 });
 
@@ -44,6 +49,38 @@ describe("tracing", () => {
     await expect(initTracing({ env: {}, loadSdk })).resolves.toBe(false);
     expect(loadSdk).not.toHaveBeenCalled();
     await expect(traceSpan("x", "tool", {}, async () => 42)).resolves.toBe(42);
+  });
+
+  it("preserves root metadata alongside the result of a traced dry run", async () => {
+    const { sdk, updates } = fakeSdk();
+    vi.doMock("@traceroot-ai/traceroot", () => sdk);
+    vi.stubEnv("TRACEROOT_API_KEY", "test-key");
+    vi.stubEnv("TRACEROOT_ENABLED", "true");
+    vi.stubEnv("ASSERTLOOM_API_KEY", "test-key");
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    vi.spyOn(OpenAICompatibleProvider.prototype, "generateStructured").mockResolvedValue({
+      data: { suites: [{ functionName: "add", cases: [{ name: "adds", category: "normal", body: "expect(add(1, 2)).toBe(3);" }] }] },
+      model: "local-model",
+      usage: { inputTokens: 3, outputTokens: 2 },
+    });
+
+    await createProgram().parseAsync([
+      "generate", "examples/math.ts", "--trace", "--dry-run",
+      "--provider", "openai-compatible", "--model", "local-model", "--base-url", "http://127.0.0.1:1",
+    ], { from: "user" });
+
+    expect(updates.at(-1)).toMatchObject({
+      metadata: {
+        command: "generate",
+        provider: "openai-compatible",
+        model: "local-model",
+        "options.dryRun": true,
+        "target.file.basenameHash": expect.stringMatching(/^[a-f0-9]{12}$/),
+        "tests.generated": 1,
+        outcome: "dry-run",
+      },
+    });
+    expect(JSON.stringify(updates)).not.toContain("cost.usd.estimated");
   });
 
   it("warns and continues when --trace has no API key", async () => {
@@ -102,16 +139,46 @@ describe("tracing", () => {
         throw new Error("span boom");
       }),
       TraceRoot: {
+        isInitialized: () => false,
+        isTracingActive: () => true,
         initialize: vi.fn(),
         shutdown: vi.fn(async () => {
           throw new Error("shutdown boom");
         }),
       },
     });
-    resetTracingForTests();
+    await shutdownTracing();
     await initTracing({ enabled: true, env: { TRACEROOT_API_KEY: "key" }, loadSdk: async () => sdk });
     await expect(traceSpan("x", "tool", {}, async () => "ran")).resolves.toBe("ran");
     await expect(shutdownTracing()).resolves.toBeUndefined();
+  });
+
+  it("preserves the original result or error when the SDK also fails after the work", async () => {
+    const { sdk } = fakeSdk({
+      observe: async (_options: unknown, fn: () => Promise<void>) => {
+        await fn().catch(() => {});
+        throw new Error("span finalization failed");
+      },
+    });
+    await initTracing({ enabled: true, apiKey: "key", loadSdk: async () => sdk });
+    const success = vi.fn(() => 42);
+    const error = new Error("original failure");
+    const failure = vi.fn(() => { throw error; });
+    await expect(traceSpan("generate", "agent", {}, success)).resolves.toBe(42);
+    await expect(traceSpan("generate", "agent", {}, failure)).rejects.toBe(error);
+    expect(success).toHaveBeenCalledOnce();
+    expect(failure).toHaveBeenCalledOnce();
+  });
+
+  it("does not use or shut down an existing traceroot configuration", async () => {
+    const { sdk } = fakeSdk();
+    sdk.TraceRoot.isInitialized = () => true;
+    const warn = vi.fn();
+    expect(await initTracing({ enabled: true, apiKey: "key", loadSdk: async () => sdk, warn })).toBe(false);
+    await shutdownTracing();
+    expect(sdk.TraceRoot.initialize).not.toHaveBeenCalled();
+    expect(sdk.TraceRoot.shutdown).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledOnce();
   });
 
   it("does not swallow errors from the wrapped work", async () => {
@@ -123,6 +190,21 @@ describe("tracing", () => {
       }),
     ).rejects.toThrow("real failure");
   });
+
+  it.each(["/srv/private/model.gguf", "C:\\private\\model.gguf", "sk-proj-abcdefghijklmnopqrstuvwxyz"])(
+    "filters sensitive model labels before passing them to the SDK (%s)",
+    async (model) => {
+      const { sdk, calls, updates } = fakeSdk();
+      await initTracing({ env: { ASSERTLOOM_TRACE: "1" }, apiKey: "key", loadSdk: async () => sdk });
+      await traceSpan("llm.generate", "llm", { model }, () => {
+        updateLlmSpan(model, { inputTokens: 10, outputTokens: 20 });
+        updateSpanMetadata({ model });
+      });
+      expect(calls[0].options.metadata).toEqual({ model: "redacted" });
+      expect(updates).toContainEqual(expect.objectContaining({ model: "redacted" }));
+      expect(updates).toContainEqual({ metadata: { model: "redacted" } });
+    },
+  );
 
   it("sends LLM usage and Assertloom cost", async () => {
     const { sdk, updates } = fakeSdk();
@@ -198,18 +280,22 @@ describe("trace metadata schema", () => {
     ).toMatchObject({ attempt: 1, "tests.passed.before": 1, "tests.passed.after": 3, regressed: false });
   });
 
-  it("redacts secrets, home paths, and captured input/output keys", () => {
+  it("keeps span metadata but drops exception details, status text and captured content", () => {
     const redacted = redactTraceAttributes({
+      "traceroot.span.metadata": '{"provider":"openai","tests.failed":1}',
+      "exception.message": "File not found: src/private/cart.ts",
+      "exception.stacktrace": "at provider.generate (/srv/model.ts:45:1)",
+      "otel.status_description": "sensitive provider response",
+      "traceroot.llm.prompt": "user prompt",
       "input.value": "source code",
       "output.value": "generated tests",
       note: "Bearer abcdefghijklmnopqrstuvwxyz in /home/ishan/project/file.ts",
       nested: { key: "sk-proj-abcdefghijklmnopqrstuvwxyz" },
       count: 3,
     });
-    expect(redacted).not.toHaveProperty("input.value");
-    expect(redacted).not.toHaveProperty("output.value");
-    expect(JSON.stringify(redacted)).not.toContain("abcdefghijklmnopqrstuvwxyz");
-    expect(JSON.stringify(redacted)).not.toContain("/home/ishan");
-    expect(redacted.count).toBe(3);
+    expect(redacted).toEqual({
+      "traceroot.span.metadata": '{"provider":"openai","tests.failed":1}',
+      count: 3,
+    });
   });
 });

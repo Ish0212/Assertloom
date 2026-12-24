@@ -8,10 +8,11 @@ import { classifyTestFailure } from "../repair/classifyFailure.js";
 import type { RepairAttempt } from "../repair/repairLoop.js";
 import type { RunResult } from "../runner/types.js";
 
-export type TraceMetadata = Record<string, string | number | boolean | string[] | Record<string, number>>;
+type MetadataValue = string | number | boolean | string[] | Record<string, number>;
+export type TraceMetadata = Record<string, MetadataValue>;
 
-function defined(metadata: TraceMetadata): TraceMetadata {
-  return Object.fromEntries(Object.entries(metadata).filter(([, value]) => value !== undefined));
+function defined(metadata: Record<string, MetadataValue | undefined>): TraceMetadata {
+  return Object.fromEntries(Object.entries(metadata).filter((entry): entry is [string, MetadataValue] => entry[1] !== undefined));
 }
 
 export function rootMetadata(options: {
@@ -45,7 +46,7 @@ export function rootMetadata(options: {
   });
 }
 
-export function analysisMetadata(result: GenerationResult): TraceMetadata {
+export function analysisMetadata(result: Pick<GenerationResult, "analysis" | "mocks" | "redactions">): TraceMetadata {
   return {
     "functions.total": result.analysis.functions.length,
     "functions.exported": result.analysis.functions.filter((fn) => fn.exported).length,
@@ -89,7 +90,7 @@ export function llmMetadata(options: {
     "cost.usd.estimated": cost,
     "cost.source": cost === undefined ? undefined : "assertloom-pricing",
     "response.valid": options.valid,
-  } as TraceMetadata);
+  });
 }
 
 export function runMetadata(run: RunResult, attempt?: number): TraceMetadata {
@@ -113,7 +114,7 @@ export function runMetadata(run: RunResult, attempt?: number): TraceMetadata {
     "coverage.branch": run.coverage?.branches ?? undefined,
     "failure.categories": categories,
     "infra.kind": run.infra?.kind,
-  } as TraceMetadata);
+  });
 }
 
 export function repairAttemptMetadata(attempt: RepairAttempt): TraceMetadata {
@@ -129,24 +130,27 @@ export function repairAttemptMetadata(attempt: RepairAttempt): TraceMetadata {
     regressed: attempt.regressed,
     "tokens.input": attempt.usage.inputTokens,
     "tokens.output": attempt.usage.outputTokens,
-  } as TraceMetadata);
+  });
 }
 
-const HOME_PATH = /(?:\/home\/[^/\s"']+|\/Users\/[^/\s"']+|[A-Za-z]:\\Users\\[^\\\s"']+)/g;
+// The SDK exempts model and environment attributes from the export redactor.
+// Only send short identifiers, since compatible providers may return local paths.
+export function traceLabel(value: string): string {
+  return /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/.test(value) && !redactSecrets(value).redactions
+    ? value
+    : "redacted";
+}
 
-/** Second privacy layer for span attributes. Metadata is already counts and enums by design. */
-export function redactTraceAttributes(attributes: Record<string, unknown>): Record<string, unknown> {
-  const redactValue = (value: unknown): unknown => {
-    if (typeof value === "string") return redactSecrets(value).code.replace(HOME_PATH, "<home>");
-    if (Array.isArray(value)) return value.map(redactValue);
-    if (value && typeof value === "object") {
-      return Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, redactValue(entry)]));
+/** The SDK also passes exception events and status descriptions through this hook.
+ * Only our serialized metadata and numeric metrics should reach the exporter. */
+export function redactTraceAttributes(attributes: Record<string, unknown>): Record<string, string | number | boolean> {
+  const safe: Record<string, string | number | boolean> = {};
+  for (const [key, value] of Object.entries(attributes)) {
+    if (key === "traceroot.span.metadata" && typeof value === "string") {
+      safe[key] = redactSecrets(value).code;
+    } else if (typeof value === "number" || typeof value === "boolean") {
+      safe[key] = value;
     }
-    return value;
-  };
-  return Object.fromEntries(
-    Object.entries(attributes)
-      .filter(([key]) => !/^(input|output|prompt)(\.|$)/i.test(key))
-      .map(([key, value]) => [key, redactValue(value)]),
-  );
+  }
+  return safe;
 }

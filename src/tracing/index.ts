@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
+import type { ObserveOptions, TraceRoot, updateCurrentSpan } from "@traceroot-ai/traceroot";
 import { estimateCost } from "../ai/pricing.js";
-import type { TokenUsage } from "../ai/provider.js";
-import { redactTraceAttributes, type TraceMetadata } from "./schema.js";
+import type { LLMProvider, StructuredResponse, TokenUsage } from "../ai/provider.js";
+import { llmMetadata, redactTraceAttributes, traceLabel, type TraceMetadata } from "./schema.js";
 
 export type { TraceMetadata } from "./schema.js";
 export {
@@ -17,28 +18,9 @@ export {
 export type SpanType = "span" | "agent" | "tool" | "llm";
 
 interface TraceRootSdk {
-  TraceRoot: {
-    initialize(options: Record<string, unknown>): void;
-    shutdown(): Promise<void>;
-  };
-  observe(
-    options: {
-      name: string;
-      type: SpanType;
-      metadata?: TraceMetadata;
-      tags?: string[];
-      captureInput: false;
-      captureOutput: false;
-      sessionId?: string;
-    },
-    fn: () => Promise<unknown>,
-  ): Promise<unknown>;
-  updateCurrentSpan(attrs: {
-    metadata?: TraceMetadata;
-    model?: string;
-    usage?: { input: number; output: number; total: number };
-    cost?: number;
-  }): void;
+  TraceRoot: Pick<typeof TraceRoot, "initialize" | "shutdown" | "isInitialized" | "isTracingActive">;
+  observe(options: ObserveOptions, fn: () => Promise<void>): Promise<void>;
+  updateCurrentSpan: typeof updateCurrentSpan;
   getCurrentTraceId(): string | undefined;
 }
 
@@ -54,9 +36,15 @@ export interface TracingOptions {
 }
 
 let sdk: TraceRootSdk | undefined;
-let enabled = false;
 let sessionId: string | undefined;
 let warned = false;
+
+// The SDK adds these after the global attributes and exempts them from redaction.
+const HIDDEN_SOURCE = {
+  "traceroot.git.source_file": "redacted",
+  "traceroot.git.source_function": "redacted",
+  "traceroot.git.source_line": 0,
+};
 
 function warnOnce(options: TracingOptions, message: string): void {
   if (warned) return;
@@ -65,7 +53,7 @@ function warnOnce(options: TracingOptions, message: string): void {
 }
 
 export function isTracingEnabled(): boolean {
-  return enabled;
+  return sdk !== undefined;
 }
 
 export function currentTraceId(): string | undefined {
@@ -88,20 +76,24 @@ export async function initTracing(options: TracingOptions = {}): Promise<boolean
     warnOnce(options, "! Tracing requested but TRACEROOT_ENABLED=false; continuing without tracing.");
     return false;
   }
-  const apiKey = options.apiKey ?? env.TRACEROOT_API_KEY;
+  const apiKey = (options.apiKey ?? env.TRACEROOT_API_KEY)?.trim();
   if (!apiKey) {
     warnOnce(options, "! Tracing requested but TRACEROOT_API_KEY is not set; continuing without tracing.");
     return false;
   }
   try {
-    sdk = options.loadSdk
-      ? await options.loadSdk()
-      : ((await import("@traceroot-ai/traceroot")) as unknown as TraceRootSdk);
-    sessionId = randomUUID();
-    sdk.TraceRoot.initialize({
+    const candidate: TraceRootSdk = options.loadSdk ? await options.loadSdk() : await import("@traceroot-ai/traceroot");
+    // Never send spans through a previously configured exporter with different privacy settings.
+    if (candidate.TraceRoot.isInitialized()) {
+      warnOnce(options, "! traceroot was already initialized; continuing without tracing.");
+      return false;
+    }
+    const environment = options.environment ?? env.TRACEROOT_ENVIRONMENT;
+    const runId = randomUUID();
+    candidate.TraceRoot.initialize({
       apiKey,
       baseUrl: options.hostUrl ?? env.TRACEROOT_HOST_URL,
-      environment: options.environment ?? env.TRACEROOT_ENVIRONMENT,
+      environment: environment === undefined ? undefined : traceLabel(environment),
       // Manual provider-boundary spans cover every provider. Auto-instrumentation
       // would double-count OpenAI and could capture prompts.
       instrumentModules: {},
@@ -112,17 +104,20 @@ export async function initTracing(options: TracingOptions = {}): Promise<boolean
       // never sends the target repo, ref, paths, source, prompts, or test bodies.
       gitRepo: "redacted/redacted",
       gitRef: "redacted",
-      globalAttributes: {
-        "traceroot.git.repo": "redacted/redacted",
-        "traceroot.git.ref": "redacted",
-      },
+      // The SDK installs a global provider. Only export this run's sanitized spans.
+      exportSpan: ({ attributes }) =>
+        attributes["session.id"] === runId &&
+        Object.entries(HIDDEN_SOURCE).every(([key, value]) => attributes[key] === value),
       redact: redactTraceAttributes,
     });
-    enabled = true;
+    if (!candidate.TraceRoot.isTracingActive()) {
+      warnOnce(options, "! traceroot could not register its exporter; continuing without tracing.");
+      return false;
+    }
+    sessionId = runId;
+    sdk = candidate;
     return true;
   } catch {
-    sdk = undefined;
-    enabled = false;
     warnOnce(options, "! Tracing could not start; continuing without tracing.");
     return false;
   }
@@ -131,8 +126,8 @@ export async function initTracing(options: TracingOptions = {}): Promise<boolean
 export async function shutdownTracing(): Promise<void> {
   const active = sdk;
   sdk = undefined;
-  enabled = false;
   sessionId = undefined;
+  warned = false;
   if (!active) return;
   try {
     await active.TraceRoot.shutdown();
@@ -141,7 +136,11 @@ export async function shutdownTracing(): Promise<void> {
   }
 }
 
-/** Runs fn inside a metadata-only span. Capture is always disabled. */
+function safeMetadata(metadata: TraceMetadata): TraceMetadata {
+  return typeof metadata.model === "string" ? { ...metadata, model: traceLabel(metadata.model) } : metadata;
+}
+
+/** Run the operation exactly once, even if the SDK fails before or after invoking it. */
 export async function traceSpan<T>(
   name: string,
   type: SpanType,
@@ -149,36 +148,43 @@ export async function traceSpan<T>(
   fn: () => Promise<T> | T,
   tags?: string[],
 ): Promise<T> {
-  if (!enabled || !sdk) return fn();
-  let started = false;
+  const active = sdk;
+  if (!active) return fn();
+  let work: Promise<T> | undefined;
+  const run = () => (work ??= Promise.resolve().then(fn));
   try {
-    return (await sdk.observe(
-      { name, type, metadata, tags, captureInput: false, captureOutput: false, sessionId },
+    await active.observe(
+      { name, type, metadata: safeMetadata(metadata), tags, captureInput: false, captureOutput: false, sessionId },
       async () => {
-        started = true;
-        return fn();
+        active.updateCurrentSpan({ attributes: HIDDEN_SOURCE });
+        try {
+          await run();
+        } catch {
+          // Mark the span failed without handing the SDK a provider's error or stack.
+          throw new Error("Operation failed");
+        }
       },
-    )) as T;
-  } catch (error) {
-    if (started) throw error;
-    return fn();
+    );
+  } catch {
+    // Only the original operation determines the command's result.
   }
+  return run();
 }
 
 export function updateSpanMetadata(metadata: TraceMetadata): void {
-  if (!enabled || !sdk) return;
+  if (!sdk) return;
   try {
-    sdk.updateCurrentSpan({ metadata });
+    sdk.updateCurrentSpan({ metadata: safeMetadata(metadata) });
   } catch {
     // Fail open.
   }
 }
 
 export function updateLlmSpan(model: string, usage: TokenUsage): void {
-  if (!enabled || !sdk) return;
+  if (!sdk) return;
   try {
     sdk.updateCurrentSpan({
-      model,
+      model: traceLabel(model),
       usage: { input: usage.inputTokens, output: usage.outputTokens, total: usage.inputTokens + usage.outputTokens },
       cost: estimateCost(model, usage),
     });
@@ -187,10 +193,19 @@ export function updateLlmSpan(model: string, usage: TokenUsage): void {
   }
 }
 
-/** Test-only reset for module state between mocked SDK cases. */
-export function resetTracingForTests(): void {
-  sdk = undefined;
-  enabled = false;
-  sessionId = undefined;
-  warned = false;
+/** Trace the provider boundary without passing the request or response to the SDK. */
+export function traceModelCall<T>(
+  provider: LLMProvider,
+  operation: "generate" | "repair",
+  call: () => Promise<StructuredResponse<T>>,
+  attempt?: number,
+): Promise<StructuredResponse<T>> {
+  if (!sdk) return call();
+  const metadata = { provider: provider.name, model: provider.model, operation };
+  return traceSpan(`llm.${operation}`, "llm", attempt === undefined ? metadata : { ...metadata, attempt }, async () => {
+    const result = await call();
+    updateLlmSpan(result.model, result.usage);
+    updateSpanMetadata(llmMetadata({ ...metadata, model: result.model, attempt, usage: result.usage, valid: true }));
+    return result;
+  });
 }

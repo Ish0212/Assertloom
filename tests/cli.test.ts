@@ -10,7 +10,7 @@ function runCli(...args: string[]) {
   const result = spawnSync(process.execPath, [tsxCli, "src/cli/index.ts", ...args], {
     cwd: root,
     encoding: "utf8",
-    env,
+    env: { ...env, ASSERTLOOM_TRACE: "0" },
   });
   return { code: result.status, stdout: result.stdout, stderr: result.stderr };
 }

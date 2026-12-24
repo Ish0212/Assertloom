@@ -214,9 +214,9 @@ Use `--report <file>` to save JSON with the results of the first run, every repa
 
 ## Tracing with traceroot
 
-`generate --trace` sends one metadata-only [traceroot](https://traceroot.ai) trace per run: analysis, generation, each model call, Jest runs, and each repair attempt, with counts, outcomes, tokens, and estimated cost. It requires `TRACEROOT_API_KEY`, is off by default, and fails open if tracing cannot start.
+`generate --trace` sends one metadata-only [traceroot](https://traceroot.ai) trace per run. It records counts, outcomes, token usage and estimated cost when available for generation, model calls, Jest runs and repairs. Tracing is off by default. If `TRACEROOT_API_KEY` is missing or tracing cannot start, generation continues.
 
-No source code, prompts, generated tests, failure messages, file paths, or git repo/ref are sent. See [docs/tracing.md](docs/tracing.md) for the full privacy defaults and self-hosting setup.
+Traces exclude source code, prompts, generated tests, failure messages, stack traces, file paths and Git repository details. See [the tracing guide](docs/tracing.md) for privacy defaults and self-hosting.
 
 ## Running tests
 
