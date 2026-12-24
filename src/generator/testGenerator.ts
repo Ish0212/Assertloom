@@ -7,6 +7,7 @@ import { redactSecrets } from "../ai/redact.js";
 import { analyzeSource } from "../analyzer/index.js";
 import { UserError } from "../errors.js";
 import type { FileAnalysis, SourceFile } from "../types/index.js";
+import { generationMetadata, llmMetadata, traceSpan, updateLlmSpan, updateSpanMetadata } from "../tracing/index.js";
 import { planImports } from "./importPlan.js";
 import { planMocks, type MockPlan } from "./mocks.js";
 import { GenerationSchema } from "./schema.js";
@@ -37,7 +38,15 @@ export interface GenerationResult {
   redactions: number;
 }
 
-export async function generateTests(options: {
+export async function generateTests(options: Parameters<typeof generateTestsInner>[0]): Promise<GenerationResult> {
+  return traceSpan("assertloom.generate_tests", "agent", {}, async () => {
+    const result = await generateTestsInner(options);
+    updateSpanMetadata(generationMetadata(result));
+    return result;
+  });
+}
+
+async function generateTestsInner(options: {
   source: SourceFile;
   provider: LLMProvider;
   testPath?: string;
@@ -49,6 +58,7 @@ export async function generateTests(options: {
 }): Promise<GenerationResult> {
   const { source, provider } = options;
   const testPath = options.testPath ?? previewPathFor(source.absolutePath);
+  const prepared = await traceSpan("assertloom.analyze", "tool", {}, async () => {
   const code = await readFile(source.absolutePath, "utf8");
   const analysis = analyzeSource(code, source);
   const targets = analysis.functions.filter((fn) => fn.exported);
@@ -77,6 +87,17 @@ export async function generateTests(options: {
     mockSummary: mocks.summary,
   });
 
+  updateSpanMetadata({
+    "functions.total": analysis.functions.length,
+    "functions.exported": targets.length,
+    "imports.total": analysis.imports.length,
+    "dependencies.mocked": mocks.mocked.length + mocks.globals.length,
+    "dependencies.keptReal": mocks.real.length,
+    "redactions.count": redacted.redactions,
+  });
+  return { code, analysis, targets, plan, mocks, redacted, prompt };
+  });
+  const { analysis, plan, mocks, redacted, prompt } = prepared;
   const { budget } = options;
   if (budget && !budget.allows({ inputTokens: promptTokens(GENERATION_SYSTEM_PROMPT, prompt), outputTokens: MAX_OUTPUT_TOKENS })) {
     throw new BudgetExceededError(
@@ -86,12 +107,18 @@ export async function generateTests(options: {
     );
   }
 
-  const response = await provider.generateStructured({
-    system: GENERATION_SYSTEM_PROMPT,
-    prompt,
-    schema: GenerationSchema,
-    schemaName: "assertloom_tests",
-    maxOutputTokens: MAX_OUTPUT_TOKENS,
+  const response = await traceSpan("llm.generate", "llm", { provider: provider.name, model: provider.model, operation: "generate" }, async () => {
+    const result = await provider.generateStructured({
+      system: GENERATION_SYSTEM_PROMPT,
+      prompt,
+      schema: GenerationSchema,
+      schemaName: "assertloom_tests",
+      maxOutputTokens: MAX_OUTPUT_TOKENS,
+      operation: "generate",
+    });
+    updateLlmSpan(result.model, result.usage);
+    updateSpanMetadata(llmMetadata({ provider: provider.name, model: result.model, operation: "generate", usage: result.usage, valid: true }));
+    return result;
   });
   budget?.add(response.usage);
 

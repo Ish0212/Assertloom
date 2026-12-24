@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { Option, type Command } from "commander";
@@ -10,6 +11,18 @@ import { MAX_REPAIR_ATTEMPTS, repairTests, summarize, type RepairResult, type St
 import { runJest, type RunResult } from "../../runner/index.js";
 import { formatCoverage, printRunResult } from "../report.js";
 import { validateSourceFile } from "../validateFile.js";
+import {
+  currentTraceId,
+  initTracing,
+  isTracingEnabled,
+  rootMetadata,
+  runMetadata,
+  shutdownTracing,
+  traceSpan,
+  updateSpanMetadata,
+} from "../../tracing/index.js";
+
+const { version } = JSON.parse(readFileSync(new URL("../../../package.json", import.meta.url), "utf8")) as { version: string };
 
 interface GenerateOptions {
   provider: string;
@@ -26,6 +39,8 @@ interface GenerateOptions {
   keepReal: string[];
   allowNetwork?: boolean;
   maxCost: string;
+  trace?: boolean;
+  traceHost?: string;
 }
 
 export const DEFAULT_MAX_COST_USD = 1;
@@ -90,7 +105,7 @@ function printRepair(repair: RepairResult, model: string): void {
   if (!repair.sourceUnchanged) console.error("✗ A test run modified the source file. Assertloom restored the original contents.");
 }
 
-function buildReport(file: string, generation: GenerationResult, run: RunResult, repair: RepairResult | undefined, budget: Budget) {
+function buildReport(file: string, generation: GenerationResult, run: RunResult, repair: RepairResult | undefined, budget: Budget, traceId?: string) {
   return {
     file,
     model: generation.model,
@@ -108,6 +123,7 @@ function buildReport(file: string, generation: GenerationResult, run: RunResult,
       repair: repair?.usage ?? { inputTokens: 0, outputTokens: 0 },
     },
     costUsd: budget.spentUsd ?? null,
+    tracing: { enabled: !!traceId, traceId: traceId ?? null },
   };
 }
 
@@ -130,98 +146,146 @@ export function registerGenerateCommand(program: Command): void {
     .option("--allow-network", "let generated tests open network connections (blocked by default)")
     .option("--max-cost <usd>", "stop before model calls could push spending past this many US dollars", String(DEFAULT_MAX_COST_USD))
     .option("--force", "overwrite an existing test file that Assertloom did not generate")
+    .option("--trace", "send a metadata-only trace to traceroot (requires TRACEROOT_API_KEY; no code or prompts are sent)")
+    .option("--trace-host <url>", "traceroot host URL for --trace (default: $TRACEROOT_HOST_URL or https://app.traceroot.ai)")
     .action(async (file: string, options: GenerateOptions) => {
-      const maxAttempts = Number(options.maxAttempts);
-      if (!Number.isInteger(maxAttempts) || maxAttempts < 0 || maxAttempts > MAX_REPAIR_ATTEMPTS) {
-        throw new UserError(`--max-attempts must be a whole number from 0 to ${MAX_REPAIR_ATTEMPTS}.`);
-      }
-      const maxCost = Number(options.maxCost);
-      if (!Number.isFinite(maxCost) || maxCost <= 0) throw new UserError("--max-cost must be a positive number of US dollars.");
-      const source = await validateSourceFile(file);
-      const provider = createProvider(options.provider, { model: options.model, baseUrl: options.baseUrl });
-      const budget = new Budget(provider.model, maxCost);
-      const testPath = options.out ? path.resolve(options.out) : undefined;
-      const allowNetwork = !!options.allowNetwork;
-
-      console.log(`Generating tests for ${source.inputPath} with ${provider.name} (${provider.model})...`);
-      const result = await generateTests({ source, provider, testPath, mock: options.mock, keepReal: options.keepReal, budget });
-
-      const exported = result.analysis.functions.filter((f) => f.exported).length;
-      const caseCount = result.suites.reduce((n, s) => n + s.cases.length, 0);
-      const byCategory = (category: string) =>
-        result.suites.reduce((n, s) => n + s.cases.filter((c) => c.category === category).length, 0);
-
-      console.log(`✓ Analyzed ${exported} exported functions and methods (${result.suites.length} tested)`);
-      printMocks(result);
-      if (result.redactions) console.log(`✓ Redacted ${result.redactions} likely secrets before sending`);
-      console.log(
-        `✓ Generated ${caseCount} test cases (${byCategory("normal")} normal, ${byCategory("edge")} edge, ${byCategory("error")} error)`,
-      );
-      for (const r of result.rejected) console.log(`  ! rejected ${r.functionName} › "${r.name}": ${r.reason}`);
-      console.log(`  Tokens: ${tokens(result.usage, result.model)} (${result.model})`);
-
-      if (options.dryRun) {
-        console.log(`\n${result.content}`);
-        return;
-      }
-
-      await writeTestFile(result.testPath, result.content, options.force, showDiff(result.testPath));
-      if (!options.run) {
-        console.log(`\nTests saved to ${relative(result.testPath)} (not run)`);
-        return;
-      }
-
-      let run = await runJest({ testPath: result.testPath, sourcePath: source.absolutePath, allowNetwork });
-      printRunResult(run);
-      let content = result.content;
-      let repair: RepairResult | undefined;
-
-      if (run.status === "failed" && options.repair) {
-        repair = await repairTests({
-          provider,
-          analysis: result.analysis,
-          promptSource: result.promptSource,
-          sourcePath: source.absolutePath,
-          testPath: result.testPath,
-          extension: source.extension,
-          preamble: result.preamble,
-          mockSummary: result.mocks.summary,
-          suites: result.suites,
-          initialRun: run,
-          maxAttempts,
-          allowNetwork,
-          budget,
-        });
-        printRepair(repair, result.model);
-        run = repair.run;
-        content = repair.content;
-      }
-
-      if (options.report) {
-        await writeFile(options.report, JSON.stringify(buildReport(source.inputPath, result, run, repair, budget), null, 2));
-        console.log(`  Report written to ${relative(path.resolve(options.report))}`);
-      }
-
-      if (run.status !== "passed") {
-        console.log(`\nTests kept in ${relative(result.testPath)} for review.`);
-        process.exitCode = 1;
-        return;
-      }
-
-      if (testPath) {
-        console.log(`\nTests saved to ${relative(result.testPath)}`);
-        return;
-      }
-
-      const finalPath = testPathFor(source.absolutePath);
+      const tracing = await initTracing({ enabled: options.trace, hostUrl: options.traceHost });
+      if (tracing) console.log("Tracing to traceroot (metadata only)");
+      let outcome = "error";
+      let traceId: string | undefined;
       try {
-        await writeTestFile(finalPath, content, options.force, showDiff(finalPath));
-        await rm(result.testPath);
-        console.log(`\nTests saved to ${relative(finalPath)}`);
-      } catch (error) {
-        if (!(error instanceof TestFileExistsError)) throw error;
-        console.log(`\n${relative(finalPath)} already exists and was not generated by Assertloom.`);
-        console.log(`Passing tests kept in ${relative(result.testPath)}; rerun with --force to replace the existing file.`);
+        await traceSpan("assertloom.generate", "agent", { command: "generate" }, async () => {
+          traceId = currentTraceId();
+        const maxAttempts = Number(options.maxAttempts);
+        if (!Number.isInteger(maxAttempts) || maxAttempts < 0 || maxAttempts > MAX_REPAIR_ATTEMPTS) {
+          throw new UserError(`--max-attempts must be a whole number from 0 to ${MAX_REPAIR_ATTEMPTS}.`);
+        }
+        const maxCost = Number(options.maxCost);
+        if (!Number.isFinite(maxCost) || maxCost <= 0) throw new UserError("--max-cost must be a positive number of US dollars.");
+        const source = await validateSourceFile(file);
+        const provider = createProvider(options.provider, { model: options.model, baseUrl: options.baseUrl });
+        updateSpanMetadata(rootMetadata({
+          version,
+          provider: provider.name,
+          model: provider.model,
+          file: source.inputPath,
+          language: source.language,
+          dryRun: !!options.dryRun,
+          run: options.run,
+          repair: options.repair,
+          maxAttempts,
+          maxCostUsd: maxCost,
+          allowNetwork: !!options.allowNetwork,
+        }));
+        const budget = new Budget(provider.model, maxCost);
+        const testPath = options.out ? path.resolve(options.out) : undefined;
+        const allowNetwork = !!options.allowNetwork;
+
+        console.log(`Generating tests for ${source.inputPath} with ${provider.name} (${provider.model})...`);
+        const result = await generateTests({ source, provider, testPath, mock: options.mock, keepReal: options.keepReal, budget });
+
+        const exported = result.analysis.functions.filter((f) => f.exported).length;
+        const caseCount = result.suites.reduce((n, s) => n + s.cases.length, 0);
+        const byCategory = (category: string) =>
+          result.suites.reduce((n, s) => n + s.cases.filter((c) => c.category === category).length, 0);
+
+        console.log(`✓ Analyzed ${exported} exported functions and methods (${result.suites.length} tested)`);
+        printMocks(result);
+        if (result.redactions) console.log(`✓ Redacted ${result.redactions} likely secrets before sending`);
+        console.log(
+          `✓ Generated ${caseCount} test cases (${byCategory("normal")} normal, ${byCategory("edge")} edge, ${byCategory("error")} error)`,
+        );
+        for (const r of result.rejected) console.log(`  ! rejected ${r.functionName} › "${r.name}": ${r.reason}`);
+        console.log(`  Tokens: ${tokens(result.usage, result.model)} (${result.model})`);
+
+        if (options.dryRun) {
+          outcome = "dry-run";
+          updateSpanMetadata({ outcome, "tests.generated": caseCount });
+          console.log(`\n${result.content}`);
+          return;
+        }
+
+        await traceSpan("assertloom.write_output", "tool", { "output.promoted": false, force: !!options.force }, () =>
+          writeTestFile(result.testPath, result.content, options.force, showDiff(result.testPath)),
+        );
+        if (!options.run) {
+          outcome = "not-run";
+          updateSpanMetadata({ outcome, "tests.generated": caseCount });
+          console.log(`\nTests saved to ${relative(result.testPath)} (not run)`);
+          return;
+        }
+
+        let run = await traceSpan("assertloom.run_tests.initial", "tool", { runner: "jest" }, async () => {
+          const initial = await runJest({ testPath: result.testPath, sourcePath: source.absolutePath, allowNetwork });
+          updateSpanMetadata(runMetadata(initial));
+          return initial;
+        });
+        printRunResult(run);
+        let content = result.content;
+        let repair: RepairResult | undefined;
+
+        if (run.status === "failed" && options.repair) {
+          repair = await repairTests({
+            provider,
+            analysis: result.analysis,
+            promptSource: result.promptSource,
+            sourcePath: source.absolutePath,
+            testPath: result.testPath,
+            extension: source.extension,
+            preamble: result.preamble,
+            mockSummary: result.mocks.summary,
+            suites: result.suites,
+            initialRun: run,
+            maxAttempts,
+            allowNetwork,
+            budget,
+          });
+          printRepair(repair, result.model);
+          run = repair.run;
+          content = repair.content;
+        }
+
+        if (options.report) {
+          await writeFile(options.report, JSON.stringify(buildReport(source.inputPath, result, run, repair, budget, traceId), null, 2));
+          console.log(`  Report written to ${relative(path.resolve(options.report))}`);
+        }
+
+        outcome = run.status === "passed" ? "success" : "partial";
+        updateSpanMetadata({
+          outcome,
+          "tests.generated": caseCount,
+          "tests.passed.final": run.passed,
+          "repair.attempts": repair?.attempts.length ?? 0,
+          "repair.stopReason": repair?.stopReason ?? (run.status === "passed" ? "all-passing" : "not-repaired"),
+          "tokens.input": budget.usage.inputTokens,
+          "tokens.output": budget.usage.outputTokens,
+          "cost.usd.estimated": budget.spentUsd ?? 0,
+        });
+        if (run.status !== "passed") {
+          console.log(`\nTests kept in ${relative(result.testPath)} for review.`);
+          process.exitCode = 1;
+          return;
+        }
+
+        if (testPath) {
+          console.log(`\nTests saved to ${relative(result.testPath)}`);
+          return;
+        }
+
+        const finalPath = testPathFor(source.absolutePath);
+        try {
+          await writeTestFile(finalPath, content, options.force, showDiff(finalPath));
+          await rm(result.testPath);
+          console.log(`\nTests saved to ${relative(finalPath)}`);
+        } catch (error) {
+          if (!(error instanceof TestFileExistsError)) throw error;
+          console.log(`\n${relative(finalPath)} already exists and was not generated by Assertloom.`);
+          console.log(`Passing tests kept in ${relative(result.testPath)}; rerun with --force to replace the existing file.`);
+        }
+        }, ["assertloom", "test-generation"]);
+      } finally {
+        await shutdownTracing();
+        if (tracing && traceId) console.log(`  Trace ID: ${traceId}`);
       }
     });
 }

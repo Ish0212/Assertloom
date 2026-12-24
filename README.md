@@ -212,6 +212,12 @@ Use `--report <file>` to save JSON with the results of the first run, every repa
 
 `fixtures/repair/` holds a documented set of intentionally failing tests (wrong values, a misspelled function name, a missing `await`, a real bug in the source, and a `fetch` mock the test never configured), with the repairs a model would propose. Assertloom's test suite runs that scenario through real Jest.
 
+## Tracing with traceroot
+
+`generate --trace` sends one metadata-only [traceroot](https://traceroot.ai) trace per run: analysis, generation, each model call, Jest runs, and each repair attempt, with counts, outcomes, tokens, and estimated cost. It requires `TRACEROOT_API_KEY`, is off by default, and fails open if tracing cannot start.
+
+No source code, prompts, generated tests, failure messages, file paths, or git repo/ref are sent. See [docs/tracing.md](docs/tracing.md) for the full privacy defaults and self-hosting setup.
+
 ## Running tests
 
 `run` executes any test file and reports results and coverage for its source file, which is inferred from the name (`math.test.preview.ts` → `math.ts`) or passed with `--source`.
@@ -326,7 +332,7 @@ assertloom --help
 | Command | Description |
 | --- | --- |
 | `assertloom analyze <file> [--json]` | Statically analyze functions, parameters, imports, and dependencies |
-| `assertloom generate <file> [--provider] [--model] [--base-url] [--out] [--dry-run] [--no-run] [--no-repair] [--max-attempts] [--report] [--mock] [--keep-real] [--allow-network] [--max-cost] [--force]` | Generate Jest tests for exported functions with dependencies mocked, run and repair them, and keep them if they pass |
+| `assertloom generate <file> [--provider] [--model] [--base-url] [--out] [--dry-run] [--no-run] [--no-repair] [--max-attempts] [--report] [--mock] [--keep-real] [--allow-network] [--max-cost] [--force] [--trace] [--trace-host]` | Generate Jest tests for exported functions with dependencies mocked, run and repair them, and keep them if they pass |
 | `assertloom run <testFile> [--source] [--timeout] [--allow-network] [--json]` | Run a test file with Jest and report results and coverage |
 | `assertloom ci [--base] [--head] [--files] [--include] [--exclude] [--max-files] [--max-cost] [--max-tokens] [--max-attempts] [--timeout] [--out] [--fail-on] [--dry-run]` | Generate, run, and repair tests for changed files under one shared budget; write `report.json`, `summary.md`, and test previews (used by the [GitHub Action](docs/github-action.md)) |
 | `assertloom help [command]` | Show help |
@@ -354,6 +360,7 @@ src/
   generator/   Import and mock planning, response schema, case validation, test file writing
   runner/      Jest setup detection, isolated Jest runs, result parsing, coverage
   repair/      Failure classification and the repair loop
+  tracing/     Opt-in metadata-only traceroot tracing
   ci/          Changed-file selection, the multi-file run with a shared budget, and reports for `assertloom ci`
   types/       Shared types
 action.yml     The GitHub Action

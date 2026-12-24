@@ -4,6 +4,10 @@ All notable changes to Assertloom are documented here. The format follows [Keep 
 
 ## Unreleased
 
+### Added
+
+- Opt-in metadata-only [traceroot](https://traceroot.ai) tracing for `assertloom generate --trace` (or `ASSERTLOOM_TRACE=1`), with `--trace-host` / `TRACEROOT_HOST_URL` for self-hosted instances. One trace per run covers analysis, generation, model calls, Jest runs, and repair attempts with counts, outcomes, tokens, and estimated cost. No source code, prompts, generated tests, failure messages, file paths, or git repo/ref are sent, and tracing failures never fail a run. Guide: [docs/tracing.md](docs/tracing.md).
+
 ## 0.2.0 - 2026-11-01
 
 ### Added

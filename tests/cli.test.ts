@@ -24,6 +24,14 @@ describe("assertloom CLI", () => {
     expect(stdout).toContain("generate");
   });
 
+  it("shows opt-in tracing in generate help", () => {
+    const { code, stdout } = runCli("generate", "--help");
+
+    expect(code).toBe(0);
+    expect(stdout).toContain("--trace");
+    expect(stdout).toContain("metadata-only");
+  });
+
   it("analyzes the math example", () => {
     const { code, stdout } = runCli("analyze", "examples/math.ts");
 

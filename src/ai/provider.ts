@@ -9,6 +9,9 @@ export interface StructuredRequest<T> {
   schema: z.ZodType<T>;
   schemaName: string;
   maxOutputTokens: number;
+  /** Tracing metadata only. Providers ignore this. */
+  operation?: "generate" | "repair";
+  attempt?: number;
 }
 
 export interface TokenUsage {
