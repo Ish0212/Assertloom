@@ -4,6 +4,10 @@ All notable changes to Assertloom are documented here. The format follows [Keep 
 
 ## Unreleased
 
+### Added
+
+- [Opt-in tracing with traceroot](docs/tracing.md) for `assertloom generate --trace` or `ASSERTLOOM_TRACE=1`. Traces record counts, outcomes, tokens and estimated cost when available. Tracing failures leave the command result unchanged. Set `--trace-host` or `TRACEROOT_HOST_URL` to use a self-hosted instance.
+
 ## 0.2.0 - 2026-11-01
 
 ### Added

@@ -7,6 +7,14 @@ import { redactSecrets } from "../ai/redact.js";
 import { analyzeSource } from "../analyzer/index.js";
 import { UserError } from "../errors.js";
 import type { FileAnalysis, SourceFile } from "../types/index.js";
+import {
+  analysisMetadata,
+  generationMetadata,
+  isTracingEnabled,
+  traceModelCall,
+  traceSpan,
+  updateSpanMetadata,
+} from "../tracing/index.js";
 import { planImports } from "./importPlan.js";
 import { planMocks, type MockPlan } from "./mocks.js";
 import { GenerationSchema } from "./schema.js";
@@ -37,7 +45,7 @@ export interface GenerationResult {
   redactions: number;
 }
 
-export async function generateTests(options: {
+interface GenerationOptions {
   source: SourceFile;
   provider: LLMProvider;
   testPath?: string;
@@ -46,9 +54,10 @@ export async function generateTests(options: {
   /** Modules to keep real even if Assertloom would mock them. */
   keepReal?: string[];
   budget?: Budget;
-}): Promise<GenerationResult> {
-  const { source, provider } = options;
-  const testPath = options.testPath ?? previewPathFor(source.absolutePath);
+}
+
+async function prepareGeneration(options: GenerationOptions, testPath: string) {
+  const { source } = options;
   const code = await readFile(source.absolutePath, "utf8");
   const analysis = analyzeSource(code, source);
   const targets = analysis.functions.filter((fn) => fn.exported);
@@ -77,7 +86,25 @@ export async function generateTests(options: {
     mockSummary: mocks.summary,
   });
 
-  const { budget } = options;
+  if (isTracingEnabled()) updateSpanMetadata(analysisMetadata({ analysis, mocks, redactions: redacted.redactions }));
+  return { analysis, plan, mocks, redacted, prompt };
+}
+
+export async function generateTests(options: GenerationOptions): Promise<GenerationResult> {
+  if (!isTracingEnabled()) return generateTestsInner(options);
+  return traceSpan("assertloom.generate_tests", "agent", {}, async () => {
+    const result = await generateTestsInner(options);
+    updateSpanMetadata(generationMetadata(result));
+    return result;
+  });
+}
+
+async function generateTestsInner(options: GenerationOptions): Promise<GenerationResult> {
+  const { source, provider, budget } = options;
+  const testPath = options.testPath ?? previewPathFor(source.absolutePath);
+  const { analysis, plan, mocks, redacted, prompt } = await traceSpan("assertloom.analyze", "tool", {}, () =>
+    prepareGeneration(options, testPath),
+  );
   if (budget && !budget.allows({ inputTokens: promptTokens(GENERATION_SYSTEM_PROMPT, prompt), outputTokens: MAX_OUTPUT_TOKENS })) {
     throw new BudgetExceededError(
       budget.priced
@@ -86,13 +113,15 @@ export async function generateTests(options: {
     );
   }
 
-  const response = await provider.generateStructured({
-    system: GENERATION_SYSTEM_PROMPT,
-    prompt,
-    schema: GenerationSchema,
-    schemaName: "assertloom_tests",
-    maxOutputTokens: MAX_OUTPUT_TOKENS,
-  });
+  const response = await traceModelCall(provider, "generate", () =>
+    provider.generateStructured({
+      system: GENERATION_SYSTEM_PROMPT,
+      prompt,
+      schema: GenerationSchema,
+      schemaName: "assertloom_tests",
+      maxOutputTokens: MAX_OUTPUT_TOKENS,
+    }),
+  );
   budget?.add(response.usage);
 
   const { suites, rejected } = validateGeneration(response.data, plan.bindings, source.extension);

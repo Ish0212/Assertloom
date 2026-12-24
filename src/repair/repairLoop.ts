@@ -7,6 +7,14 @@ import type { LLMProvider, TokenUsage } from "../ai/provider.js";
 import { checkBody, renderTestFile, type ValidatedSuite } from "../generator/index.js";
 import { runJest, type RunResult, type TestOutcome } from "../runner/index.js";
 import type { FileAnalysis, SupportedExtension } from "../types/index.js";
+import {
+  isTracingEnabled,
+  repairAttemptMetadata,
+  runMetadata,
+  traceModelCall,
+  traceSpan,
+  updateSpanMetadata,
+} from "../tracing/index.js";
 import { classifyTestFailure, type FailureCategory } from "./classifyFailure.js";
 import { RepairSchema, type RepairAction } from "./schema.js";
 
@@ -153,6 +161,98 @@ export async function repairTests(options: RepairOptions): Promise<RepairResult>
   const usage: TokenUsage = { inputTokens: 0, outputTokens: 0 };
   let stopReason: StopReason | undefined;
 
+  async function tryRepair(attempt: RepairAttempt, targets: FailingCase[], prompt: string): Promise<StopReason | undefined> {
+    const { provider } = options;
+    const response = await traceModelCall(
+      provider,
+      "repair",
+      () => provider.generateStructured({
+        system: REPAIR_SYSTEM_PROMPT,
+        prompt,
+        schema: RepairSchema,
+        schemaName: "assertloom_repairs",
+        maxOutputTokens: MAX_OUTPUT_TOKENS,
+      }),
+      attempt.attempt,
+    );
+    options.budget?.add(response.usage);
+    attempt.usage = response.usage;
+    usage.inputTokens += response.usage.inputTokens;
+    usage.outputTokens += response.usage.outputTokens;
+
+    const proposals = new Map(response.data.repairs.map((r) => [key(r.functionName, r.name), r]));
+    const candidate = cloneSuites(suites);
+    const removals: Array<{ suiteIndex: number; caseIndex: number }> = [];
+
+    for (const target of targets) {
+      const suite = candidate[target.suiteIndex];
+      const testCase = suite.cases[target.caseIndex];
+      const functionName = suite.binding.binding;
+      const proposal = proposals.get(key(functionName, testCase.name));
+      const invalid = (reason: string) => attempt.invalid.push({ functionName, name: testCase.name, reason });
+
+      if (!proposal) {
+        invalid("no repair returned");
+        continue;
+      }
+
+      if (proposal.action === "fix") {
+        const targets = new Set(suites.flatMap((s) => [s.binding.binding, s.binding.classBinding]).filter((t): t is string => !!t));
+        const check = checkBody(proposal.body, options.extension, targets);
+        if ("error" in check) {
+          invalid(`proposed body ${check.error}`);
+          continue;
+        }
+        if (proposal.body.trim() === testCase.body.trim()) {
+          invalid("proposed body is unchanged");
+          continue;
+        }
+        testCase.body = proposal.body.trim();
+        testCase.async = check.async;
+      } else if (proposal.action === "skip") {
+        testCase.skipReason = `suspected bug in the source: ${proposal.reason}`;
+      } else {
+        removals.push({ suiteIndex: target.suiteIndex, caseIndex: target.caseIndex });
+      }
+      attempt.changes.push({ functionName, name: testCase.name, action: proposal.action, reason: proposal.reason });
+    }
+
+    for (const { suiteIndex, caseIndex } of removals.sort((a, b) => b.caseIndex - a.caseIndex)) {
+      candidate[suiteIndex].cases.splice(caseIndex, 1);
+    }
+    const nonEmpty = candidate.filter((s) => s.cases.length > 0);
+
+    if (attempt.changes.length === 0 || activeCaseCount(nonEmpty) === 0) {
+      return "no-valid-repairs";
+    }
+
+    const candidateContent = render(nonEmpty);
+    await writeFile(options.testPath, candidateContent, "utf8");
+    const candidateRun = await traceSpan("assertloom.run_tests.repair", "tool", { runner: "jest", attempt: attempt.attempt }, async () => {
+      const result = await runTests(options.testPath);
+      if (isTracingEnabled()) updateSpanMetadata(runMetadata(result, attempt.attempt));
+      return result;
+    });
+    attempt.after = summarize(candidateRun);
+
+    const before = outcomesByKey(run);
+    const after = outcomesByKey(candidateRun);
+    const brokeAPassingTest = [...before].some(
+      ([testKey, outcome]) => outcome.status === "passed" && after.get(testKey)?.status === "failed",
+    );
+
+    if (candidateRun.infra || brokeAPassingTest) {
+      attempt.regressed = true;
+      await writeFile(options.testPath, content, "utf8");
+      return "regressed";
+    }
+
+    suites = nonEmpty;
+    content = candidateContent;
+    run = candidateRun;
+    return undefined;
+  }
+
   while (!stopReason && attempts.length < maxAttempts) {
     if (run.infra) {
       stopReason = "unrepairable";
@@ -206,86 +306,18 @@ export async function repairTests(options: RepairOptions): Promise<RepairResult>
     };
     attempts.push(attempt);
 
-    const response = await options.provider.generateStructured({
-      system: REPAIR_SYSTEM_PROMPT,
-      prompt,
-      schema: RepairSchema,
-      schemaName: "assertloom_repairs",
-      maxOutputTokens: MAX_OUTPUT_TOKENS,
-    });
-    options.budget?.add(response.usage);
-    attempt.usage = response.usage;
-    usage.inputTokens += response.usage.inputTokens;
-    usage.outputTokens += response.usage.outputTokens;
-
-    const proposals = new Map(response.data.repairs.map((r) => [key(r.functionName, r.name), r]));
-    const candidate = cloneSuites(suites);
-    const removals: Array<{ suiteIndex: number; caseIndex: number }> = [];
-
-    for (const target of targets) {
-      const suite = candidate[target.suiteIndex];
-      const testCase = suite.cases[target.caseIndex];
-      const functionName = suite.binding.binding;
-      const proposal = proposals.get(key(functionName, testCase.name));
-      const invalid = (reason: string) => attempt.invalid.push({ functionName, name: testCase.name, reason });
-
-      if (!proposal) {
-        invalid("no repair returned");
-        continue;
-      }
-
-      if (proposal.action === "fix") {
-        const targets = new Set(suites.flatMap((s) => [s.binding.binding, s.binding.classBinding]).filter((t): t is string => !!t));
-        const check = checkBody(proposal.body, options.extension, targets);
-        if ("error" in check) {
-          invalid(`proposed body ${check.error}`);
-          continue;
+    stopReason = await traceSpan(
+      "assertloom.repair.attempt",
+      "agent",
+      { attempt: attempt.attempt, "targets.count": attempt.requested },
+      async () => {
+        try {
+          return await tryRepair(attempt, targets, prompt);
+        } finally {
+          if (isTracingEnabled()) updateSpanMetadata(repairAttemptMetadata(attempt));
         }
-        if (proposal.body.trim() === testCase.body.trim()) {
-          invalid("proposed body is unchanged");
-          continue;
-        }
-        testCase.body = proposal.body.trim();
-        testCase.async = check.async;
-      } else if (proposal.action === "skip") {
-        testCase.skipReason = `suspected bug in the source: ${proposal.reason}`;
-      } else {
-        removals.push({ suiteIndex: target.suiteIndex, caseIndex: target.caseIndex });
-      }
-      attempt.changes.push({ functionName, name: testCase.name, action: proposal.action, reason: proposal.reason });
-    }
-
-    for (const { suiteIndex, caseIndex } of removals.sort((a, b) => b.caseIndex - a.caseIndex)) {
-      candidate[suiteIndex].cases.splice(caseIndex, 1);
-    }
-    const nonEmpty = candidate.filter((s) => s.cases.length > 0);
-
-    if (attempt.changes.length === 0 || activeCaseCount(nonEmpty) === 0) {
-      stopReason = "no-valid-repairs";
-      break;
-    }
-
-    const candidateContent = render(nonEmpty);
-    await writeFile(options.testPath, candidateContent, "utf8");
-    const candidateRun = await runTests(options.testPath);
-    attempt.after = summarize(candidateRun);
-
-    const before = outcomesByKey(run);
-    const after = outcomesByKey(candidateRun);
-    const brokeAPassingTest = [...before].some(
-      ([testKey, outcome]) => outcome.status === "passed" && after.get(testKey)?.status === "failed",
+      },
     );
-
-    if (candidateRun.infra || brokeAPassingTest) {
-      attempt.regressed = true;
-      await writeFile(options.testPath, content, "utf8");
-      stopReason = "regressed";
-      break;
-    }
-
-    suites = nonEmpty;
-    content = candidateContent;
-    run = candidateRun;
   }
 
   const gaveUp: RepairChange[] = [];
@@ -303,7 +335,11 @@ export async function repairTests(options: RepairOptions): Promise<RepairResult>
       }
       content = render(suites);
       await writeFile(options.testPath, content, "utf8");
-      run = await runTests(options.testPath);
+      run = await traceSpan("assertloom.run_tests.final", "tool", { runner: "jest" }, async () => {
+        const result = await runTests(options.testPath);
+        if (isTracingEnabled()) updateSpanMetadata(runMetadata(result));
+        return result;
+      });
     }
   }
 

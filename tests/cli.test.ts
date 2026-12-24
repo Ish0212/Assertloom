@@ -10,7 +10,7 @@ function runCli(...args: string[]) {
   const result = spawnSync(process.execPath, [tsxCli, "src/cli/index.ts", ...args], {
     cwd: root,
     encoding: "utf8",
-    env,
+    env: { ...env, ASSERTLOOM_TRACE: "0" },
   });
   return { code: result.status, stdout: result.stdout, stderr: result.stderr };
 }
@@ -22,6 +22,14 @@ describe("assertloom CLI", () => {
     expect(code).toBe(0);
     expect(stdout).toContain("analyze");
     expect(stdout).toContain("generate");
+  });
+
+  it("shows opt-in tracing in generate help", () => {
+    const { code, stdout } = runCli("generate", "--help");
+
+    expect(code).toBe(0);
+    expect(stdout).toContain("--trace");
+    expect(stdout).toContain("metadata-only");
   });
 
   it("analyzes the math example", () => {
