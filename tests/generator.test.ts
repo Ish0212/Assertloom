@@ -13,6 +13,7 @@ import { importSpecifier, planImports } from "../src/generator/importPlan.js";
 import { GenerationSchema, type Generation } from "../src/generator/schema.js";
 import { GENERATED_HEADER, previewPathFor, renderTestFile } from "../src/generator/testWriter.js";
 import { checkBody, MAX_CASES_PER_FUNCTION, validateGeneration } from "../src/generator/validate.js";
+import { runJest } from "../src/runner/index.js";
 import { FakeProvider } from "./helpers/fakeProvider.js";
 
 const root = path.resolve(import.meta.dirname, "..");
@@ -147,6 +148,17 @@ describe("checkBody", () => {
     expect(checkBody("expect(add(1, 2)).toBe(3);", ".ts")).toEqual({ async: false });
     expect(checkBody("await expect(load()).rejects.toThrow();", ".ts")).toEqual({ async: true });
     expect(checkBody("const xs = [1].map(async (x) => await x);\nexpect(xs).toHaveLength(1);", ".ts")).toEqual({ async: false });
+  });
+
+  it.each([
+    "expect(add(1, 2));",
+    "expect.hasAssertions();",
+    "expect(true).toBe(true);",
+    "const x = add(1, 2); expect(x).toEqual(x);",
+    "if (false) expect(add(1, 2)).toBe(3);",
+    "const expect = () => ({ toBe() {} }); expect(add(1, 2)).toBe(3);",
+  ])("rejects ineffective assertions: %s", (body) => {
+    expect(checkBody(body, ".ts")).toHaveProperty("error");
   });
 
   it("allows TypeScript syntax in TS files", () => {
@@ -336,20 +348,24 @@ import { add, divide } from "./math";
 
 describe("add", () => {
   it("adds two positive numbers", () => {
+    expect.hasAssertions();
     expect(add(2, 3)).toBe(5);
   });
 
   it("handles negative numbers", () => {
+    expect.hasAssertions();
     expect(add(-2, -3)).toBe(-5);
   });
 });
 
 describe("divide", () => {
   it("divides evenly", () => {
+    expect.hasAssertions();
     expect(divide(10, 2)).toBe(5);
   });
 
   it("throws when dividing by zero", () => {
+    expect.hasAssertions();
     expect(() => divide(1, 0)).toThrow("Cannot divide by zero");
   });
 });
@@ -417,12 +433,14 @@ import { Counter } from "./counter";
 
 describe("Counter", () => {
   it("starts at the given value", () => {
+    expect.hasAssertions();
     expect(new Counter(3).increment(0)).toBe(3);
   });
 });
 
 describe("Counter.increment", () => {
   it("adds the given amount", () => {
+    expect.hasAssertions();
     const c = new Counter();
     expect(c.increment(2)).toBe(2);
   });
@@ -430,6 +448,7 @@ describe("Counter.increment", () => {
 
 describe("Counter.reset", () => {
   it("resets to zero", () => {
+    expect.hasAssertions();
     const c = new Counter(5);
     c.reset();
     expect(c.increment(0)).toBe(0);
@@ -438,6 +457,19 @@ describe("Counter.reset", () => {
 `);
     expect(() => parseSource(result.content, ".ts")).not.toThrow();
   });
+
+  it("fails in Jest when a conditional assertion never executes", async () => {
+    const sourcePath = path.join(dir, "flag.js");
+    await writeFile(sourcePath, "export function flag() { return false; }");
+    const provider = new FakeProvider({ suites: [{ functionName: "flag", cases: [
+      { name: "conditional", category: "normal", body: "if (flag()) expect(flag()).toBe(true);" },
+    ] }] });
+    const result = await generateTests({ source: await validateSourceFile(sourcePath), provider });
+    await writeTestFile(result.testPath, result.content);
+    const run = await runJest({ testPath: result.testPath, sourcePath });
+    expect(run.failed).toBe(1);
+    expect(run.tests[0].failure?.message).toContain("hasAssertions");
+  }, 30_000);
 
   it("wraps async bodies in async callbacks", async () => {
     const file = path.join(dir, "wait.ts");

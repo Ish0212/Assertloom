@@ -185,7 +185,7 @@ export function renderSummary(report: CiReport): string {
       "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
     );
     for (const f of evaluated) {
-      const status = f.status === "processed" ? "processed" : `${f.status}: ${cell(f.detail ?? "")}`;
+      const status = f.status === "processed" ? (f.sourceUnchanged === false ? "processed (source restored)" : "processed") : `${f.status}: ${cell(f.detail ?? "")}`;
       const fileCost = f.costUsd === null ? (f.usage.inputTokens + f.usage.outputTokens > 0 ? "unknown" : "–") : formatUsd(f.costUsd);
       lines.push(
         `| ${cell(f.path)} | ${status} | ${f.accepted}/${f.generated} | ${counts(f.initial)} | ${counts(f.final)} | ${f.repaired} | ${f.flaggedAsSourceBugs + f.gaveUp} / ${f.removed} | ${pct(f.final?.coverage?.lines)} | ${pct(f.final?.coverage?.branches)} | ${seconds(f.durationMs)} | ${fileCost} |`,

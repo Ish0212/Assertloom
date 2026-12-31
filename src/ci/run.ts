@@ -7,7 +7,7 @@ import { validateSourceFile } from "../cli/validateFile.js";
 import { BudgetExceededError, generateTests, previewPathFor, writeTestFile, type GenerationResult } from "../generator/index.js";
 import { repairTests, summarize, type RepairResult } from "../repair/index.js";
 import type { RunSummary } from "../repair/repairLoop.js";
-import { runJest, type RunResult } from "../runner/index.js";
+import { runJest, withSourceProtection, type RunResult } from "../runner/index.js";
 import type { Candidate, ChangedFile, SkipReason } from "./select.js";
 
 export interface FileReport {
@@ -21,6 +21,7 @@ export interface FileReport {
   generated: number;
   accepted: number;
   rejected: number;
+  sourceUnchanged?: boolean;
   initial?: RunSummary;
   final?: RunSummary;
   /** Tests that failed on the first run and pass at the end. Skips and removals are counted separately. */
@@ -198,7 +199,10 @@ async function processFile(candidate: Candidate, report: FileReport, options: Ru
     await writeTestFile(previewPath, generation.content);
     wrotePreview = true;
 
-    const firstRun = await runTests(previewPath, absolute);
+    const firstRun = options.runTests
+      ? await withSourceProtection(absolute, () => runTests(previewPath, absolute))
+      : await runTests(previewPath, absolute);
+    report.sourceUnchanged = !firstRun.sourceRestored;
     report.initial = summarize(firstRun);
     let finalRun = firstRun;
     let content = generation.content;
@@ -220,11 +224,12 @@ async function processFile(candidate: Candidate, report: FileReport, options: Ru
         budget,
         runTests: (testPath) => runTests(testPath, absolute),
       });
+      report.sourceUnchanged = repair.sourceUnchanged;
       finalRun = repair.run;
       content = repair.content;
-      const kept = repair.attempts.filter((a) => !a.regressed);
+      const kept = repair.attempts.filter((a) => a.after && !a.regressed);
       report.repairRounds = repair.attempts.length;
-      report.regressions = repair.attempts.length - kept.length;
+      report.regressions = repair.attempts.filter((a) => a.regressed).length;
       report.flaggedAsSourceBugs = kept.flatMap((a) => a.changes).filter((c) => c.action === "skip").length;
       report.removed = kept.flatMap((a) => a.changes).filter((c) => c.action === "remove").length;
       report.gaveUp = repair.gaveUp.length;

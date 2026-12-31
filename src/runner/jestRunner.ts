@@ -90,25 +90,16 @@ export async function runJest(options: RunOptions): Promise<RunResult> {
   const testTimeoutMs = options.testTimeoutMs ?? DEFAULT_TEST_TIMEOUT_MS;
   const vitest = options.framework === "vitest" ? detectVitestSetup(sourcePath) : undefined;
   const jest = vitest ? undefined : detectJestSetup(sourcePath);
-  const originalSource = await readFile(sourcePath);
   const runDir = await mkdtemp(path.join(os.tmpdir(), "assertloom-run-"));
   const started = Date.now();
 
   const network = options.allowNetwork ? "network allowed" : "network blocked";
   const described = vitest ? describeVitestSetup(vitest) : describeSetup(jest!);
   const base = { tests: [], passed: 0, failed: 0, skipped: 0, total: 0, setup: `${described}, ${network}` };
-  let result: RunResult | undefined;
-
   try {
-    result = await execute();
-    return result;
+    return await withSourceProtection(sourcePath, execute);
   } finally {
     await rm(runDir, { recursive: true, force: true });
-    const current = await readFile(sourcePath).catch(() => undefined);
-    if (!current?.equals(originalSource)) {
-      await writeFile(sourcePath, originalSource);
-      if (result) result.sourceRestored = true;
-    }
   }
 
   async function execute(): Promise<RunResult> {
@@ -181,5 +172,24 @@ export async function runJest(options: RunOptions): Promise<RunResult> {
       coverage: infra ? undefined : await readCoverage(path.join(coverageDir, "coverage-summary.json"), sourcePath),
       durationMs,
     };
+  }
+}
+
+/** Protect only the execution window, never the time spent waiting for model responses. */
+export async function withSourceProtection(sourcePath: string, execute: () => Promise<RunResult>): Promise<RunResult> {
+  const original = await readFile(sourcePath);
+  let result: RunResult | undefined;
+  try {
+    result = await execute();
+    return result;
+  } finally {
+    const current = await readFile(sourcePath).catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== "ENOENT") throw error;
+      return undefined;
+    });
+    if (!current?.equals(original)) {
+      await writeFile(sourcePath, original);
+      if (result) result.sourceRestored = true;
+    }
   }
 }

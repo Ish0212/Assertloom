@@ -65,6 +65,23 @@ function memberName(node: { property: Node; computed: boolean }): string | undef
 
 const propertyIs = (node: { property: Node; computed: boolean }, name: string) => memberName(node) === name;
 
+/** Match expect(value)[.resolves|.rejects][.not].matcher(...), including custom matchers. */
+function isAssertion(callee: Node, args: Node[]): boolean {
+  if (!isMember(callee) || !memberName(callee)) return false;
+  let receiver = callee.object;
+  while (isMember(receiver) && ["not", "resolves", "rejects"].includes(memberName(receiver) ?? "")) {
+    receiver = receiver.object;
+  }
+  if (receiver.type !== "CallExpression" || receiver.callee.type !== "Identifier" || receiver.callee.name !== "expect") return false;
+  const actual = receiver.arguments[0];
+  if (!actual) return false;
+  const literal = (n: Node) => ["NumericLiteral", "BooleanLiteral", "StringLiteral", "NullLiteral", "BigIntLiteral"].includes(n.type);
+  if (literal(actual) && args.every(literal)) return false;
+  const expected = args[0];
+  return !(actual.type === "Identifier" && expected?.type === "Identifier" && actual.name === expected.name &&
+    ["toBe", "toEqual", "toStrictEqual"].includes(memberName(callee) ?? ""));
+}
+
 /** Returns why a test body is unacceptable, or whether it needs an async callback. */
 export function checkBody(
   body: string,
@@ -88,6 +105,7 @@ export function checkBody(
   if (extra.length || wrapper?.type !== "FunctionDeclaration") return { error: "has unbalanced braces" };
 
   let hasExpect = false;
+  let hasMatcher = false;
   let usesAwait = false;
   let problem: string | undefined;
 
@@ -96,6 +114,13 @@ export function checkBody(
       const node = path.node as Node & { callee: Node; arguments: Node[] };
       const callee = node.callee;
       if (rootIdentifier(callee) === "expect") hasExpect = true;
+      if (isAssertion(callee, node.arguments) && !path.scope.getBinding("expect")) {
+        const unreachable = path.getAncestry().some(({ parent, key }) =>
+          parent?.type === "IfStatement" && parent.test.type === "BooleanLiteral" &&
+          key === (parent.test.value ? "alternate" : "consequent"),
+        );
+        if (!unreachable) hasMatcher = true;
+      }
       const method = isMember(callee) ? memberName(callee) : undefined;
       if (isMember(callee) && method?.startsWith("mock")) {
         let stubbed = callee.object;
@@ -159,6 +184,7 @@ export function checkBody(
 
   if (problem) return { error: problem };
   if (!hasExpect) return { error: "does not call expect()" };
+  if (!hasMatcher) return { error: "needs a meaningful expect(...).matcher(...) assertion" };
   return { async: usesAwait };
 }
 

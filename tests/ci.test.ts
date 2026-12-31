@@ -226,6 +226,37 @@ describe("shared budget", () => {
     );
   }
 
+  it.each(["remove", "skip"])("does not count a rejected last-test %s proposal", async (action) => {
+    const provider = new ScriptedProvider((r) => isRepair(r)
+      ? { repairs: [{ functionName: "addTax", name: "adds tax", action, body: "", reason: "cannot fix" }] }
+      : fixtureGeneration(r.prompt));
+    const { files } = await runFiles({
+      root: repo, candidates: await candidatesFor([UNUSUAL_NAME]), provider,
+      budget: new Budget(provider.model, 1, 1_000_000), maxFiles: 1, maxAttempts: 1,
+      timeoutMs: 5000, testsDir: path.join(await tempDir(), "tests"), runTests: fakeRunner(["adds tax"]),
+    });
+    expect(files[0]).toMatchObject({
+      stopReason: "no-valid-repairs", removed: 0, flaggedAsSourceBugs: 0, regressions: 0, gaveUp: 1,
+    });
+  });
+
+  it("restores and reports source changes even when the first run passes", async () => {
+    const provider = new ScriptedProvider((r) => fixtureGeneration(r.prompt));
+    const file = path.join(repo, UNUSUAL_NAME);
+    const before = await readFile(file);
+    const { files } = await runFiles({
+      root: repo, candidates: await candidatesFor([UNUSUAL_NAME]), provider,
+      budget: new Budget(provider.model, 1, 1_000_000), maxFiles: 1, maxAttempts: 0,
+      timeoutMs: 5000, testsDir: path.join(await tempDir(), "tests"),
+      runTests: async (testPath, sourcePath) => {
+        await writeFile(sourcePath, "changed");
+        return fakeRunner()(testPath);
+      },
+    });
+    expect(files[0]).toMatchObject({ status: "processed", sourceUnchanged: false });
+    expect(await readFile(file)).toEqual(before);
+  });
+
   it("charges generation and repair calls of every file to one limit, then stops starting new files", async () => {
     // Each call reports 20,000 tokens. Worst cases checked before calls: generation 32,000 output, repair 16,000 output.
     const provider = new ScriptedProvider((r) => (isRepair(r) ? fixtureRepair() : fixtureGeneration(r.prompt)), "fake-model", {

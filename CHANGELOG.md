@@ -2,6 +2,15 @@
 
 All notable changes to Assertloom are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## 0.3.1 - Unreleased
+
+### Fixed
+
+- Require a matcher in generated and repaired tests, reject obvious tautologies, and use Jest's `expect.hasAssertions()` to catch tests that execute no assertions.
+- Revert repairs when a previously passing case fails, is skipped, or disappears from the results.
+- Preserve source restoration flags from the first run through the final report. Limit restoration to individual test runs so edits between runs survive.
+- Exclude rejected and reverted proposals from CI removal and suspected bug counts.
+
 ## 0.3.0 - 2026-12-31
 
 ### Added

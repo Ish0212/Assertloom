@@ -145,6 +145,38 @@ describe("repairTests (scripted runner)", () => {
     expect(result.final).toMatchObject({ passed: 1, failed: 0, skipped: 1 });
   });
 
+  it.each(["missing", "skipped"])("reverts a repair when a passing test is %s", async (status) => {
+    const candidate = status === "missing" ? runOf([["divide", "B", "passed"]])
+      : runOf([["add", "A", "skipped"], ["divide", "B", "passed"]]);
+    const runner = scriptedRunner([candidate, runOf([["add", "A", "passed"], ["divide", "B", "skipped"]])]);
+    const result = await repairTests({
+      ...base, provider: new FakeProvider(fixB), runTests: runner.run,
+      initialRun: runOf([["add", "A", "passed"], ["divide", "B", "failed"]]),
+    });
+    expect(result.stopReason).toBe("regressed");
+    expect(result.attempts[0].regressed).toBe(true);
+    expect(result.content).toContain("expect(divide(4, 2)).toBe(3);");
+  });
+
+  it("retains the initial source restoration flag after successful repair", async () => {
+    const runner = scriptedRunner([runOf([["add", "A", "passed"], ["divide", "B", "passed"]])]);
+    const result = await repairTests({
+      ...base, provider: new FakeProvider(fixB), runTests: runner.run,
+      initialRun: { ...runOf([["add", "A", "passed"], ["divide", "B", "failed"]]), sourceRestored: true },
+    });
+    expect(result.sourceUnchanged).toBe(false);
+  });
+
+  it("restores a deleted source even if the runner throws", async () => {
+    const before = await readFile(sourcePath);
+    await expect(repairTests({
+      ...base, provider: new FakeProvider(fixB),
+      initialRun: runOf([["add", "A", "passed"], ["divide", "B", "failed"]]),
+      runTests: async () => { await rm(sourcePath); throw new Error("runner failed"); },
+    })).rejects.toThrow("runner failed");
+    expect(await readFile(sourcePath)).toEqual(before);
+  });
+
   it("stops after three attempts and skips what is still failing", async () => {
     let guess = 10;
     const provider = new FakeProvider(() =>

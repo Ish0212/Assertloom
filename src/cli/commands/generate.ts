@@ -114,7 +114,7 @@ function buildReport(file: string, generation: GenerationResult, run: RunResult,
     gaveUp: repair?.gaveUp ?? [],
     final: summarize(run),
     stopReason: repair?.stopReason ?? (run.status === "passed" ? "all-passing" : "not-repaired"),
-    sourceUnchanged: repair?.sourceUnchanged ?? true,
+    sourceUnchanged: repair?.sourceUnchanged ?? !run.sourceRestored,
     usage: {
       generation: generation.usage,
       repair: repair?.usage ?? { inputTokens: 0, outputTokens: 0 },

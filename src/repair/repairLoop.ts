@@ -1,11 +1,10 @@
-import { createHash } from "node:crypto";
-import { readFile, writeFile } from "node:fs/promises";
+import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import { promptTokens, type Budget } from "../ai/pricing.js";
 import { buildRepairPrompt, REPAIR_SYSTEM_PROMPT, type RepairTarget } from "../ai/prompts.js";
 import type { LLMProvider, TokenUsage } from "../ai/provider.js";
 import { checkBody, renderTestFile, type ValidatedSuite } from "../generator/index.js";
-import { runJest, type RunResult, type TestOutcome } from "../runner/index.js";
+import { runJest, withSourceProtection, type RunResult, type TestOutcome } from "../runner/index.js";
 import type { FileAnalysis, SupportedExtension } from "../types/index.js";
 import {
   isTracingEnabled,
@@ -128,10 +127,6 @@ function activeCaseCount(suites: ValidatedSuite[]): number {
   return suites.reduce((n, s) => n + s.cases.filter((c) => !c.skipReason).length, 0);
 }
 
-function sha256(text: string): string {
-  return createHash("sha256").update(text).digest("hex");
-}
-
 /**
  * Repairs failing generated tests in bounded rounds. Only the test file is ever written;
  * a round that breaks a previously passing test is reverted and ends the loop.
@@ -141,10 +136,15 @@ export async function repairTests(options: RepairOptions): Promise<RepairResult>
     throw new Error("Refusing to repair: the test path is the source file.");
   }
   const maxAttempts = Math.max(0, Math.min(options.maxAttempts ?? MAX_REPAIR_ATTEMPTS, MAX_REPAIR_ATTEMPTS));
-  const runTests =
-    options.runTests ?? ((testPath: string) => runJest({ testPath, sourcePath: options.sourcePath, allowNetwork: options.allowNetwork }));
-  const originalSource = await readFile(options.sourcePath, "utf8");
-  const originalHash = sha256(originalSource);
+  let sourceUnchanged = !options.initialRun.sourceRestored;
+  async function runTests(testPath: string) {
+    const { runTests: customRun, sourcePath, allowNetwork } = options;
+    const result = customRun
+      ? await withSourceProtection(sourcePath, () => customRun(testPath))
+      : await runJest({ testPath, sourcePath, allowNetwork });
+    if (result.sourceRestored) sourceUnchanged = false;
+    return result;
+  }
 
   const render = (suites: ValidatedSuite[]) =>
     renderTestFile({
@@ -222,7 +222,13 @@ export async function repairTests(options: RepairOptions): Promise<RepairResult>
     }
     const nonEmpty = candidate.filter((s) => s.cases.length > 0);
 
-    if (attempt.changes.length === 0 || activeCaseCount(nonEmpty) === 0) {
+    if (activeCaseCount(nonEmpty) === 0) {
+      for (const { functionName, name } of attempt.changes) {
+        attempt.invalid.push({ functionName, name, reason: "would leave no active tests" });
+      }
+      attempt.changes = [];
+    }
+    if (attempt.changes.length === 0) {
       return "no-valid-repairs";
     }
 
@@ -238,7 +244,7 @@ export async function repairTests(options: RepairOptions): Promise<RepairResult>
     const before = outcomesByKey(run);
     const after = outcomesByKey(candidateRun);
     const brokeAPassingTest = [...before].some(
-      ([testKey, outcome]) => outcome.status === "passed" && after.get(testKey)?.status === "failed",
+      ([testKey, outcome]) => outcome.status === "passed" && after.get(testKey)?.status !== "passed",
     );
 
     if (candidateRun.infra || brokeAPassingTest) {
@@ -344,10 +350,6 @@ export async function repairTests(options: RepairOptions): Promise<RepairResult>
   }
 
   stopReason ??= findFailing(suites, run).length || gaveUp.length ? "max-attempts" : "all-passing";
-
-  const currentSource = await readFile(options.sourcePath, "utf8");
-  const sourceUnchanged = sha256(currentSource) === originalHash;
-  if (!sourceUnchanged) await writeFile(options.sourcePath, originalSource, "utf8");
 
   return {
     suites,

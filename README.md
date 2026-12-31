@@ -12,7 +12,7 @@ Assertloom is an open-source CLI that reads a JavaScript or TypeScript file, gen
 
 <sub>A real session on [`examples/sample-project`](examples/sample-project/README.md), recorded with `scripts/record-demo.mjs` (pauses for the model shortened to 2 seconds). The raw recording is in `docs/demo.cast` and plays with `asciinema play docs/demo.cast`.</sub>
 
-> **Status: 0.3.0.** `analyze` statically extracts functions, dependencies, and how each import is used. `generate` writes Jest tests for every exported function, mocks the dependencies that do I/O (packages, databases, the file system, `fetch`), runs the tests with network access blocked, and repairs failing tests in up to three rounds within a spending limit. `run` reports pass/fail counts and coverage for any test file. `ci` and the [GitHub Action](#github-action) do all of this for the files a pull request changes. On 9 files from 9 open-source packages, all 73 kept tests pass and mean line coverage goes from 0% to 88.6%, for $0.07 in total ([benchmark](#benchmark)).
+> **Status: 0.3.1.** `analyze` statically extracts functions, dependencies, and how each import is used. `generate` writes Jest tests for every exported function, mocks the dependencies that do I/O (packages, databases, the file system, `fetch`), runs the tests with network access blocked, and repairs failing tests in up to three rounds within a spending limit. `run` reports pass/fail counts and coverage for any test file. `ci` and the [GitHub Action](#github-action) do all of this for the files a pull request changes. On 9 files from 9 open-source packages, all 73 kept tests pass and mean line coverage goes from 0% to 88.6%, for $0.07 in total ([benchmark](#benchmark)).
 
 ## Install
 
@@ -109,7 +109,7 @@ How it works:
 1. The analyzer finds the exported functions and every dependency they use.
 2. Assertloom decides which dependencies to mock and writes the mocks itself (see below).
 3. The model receives the source file, the function signatures, the exact names to call them by, and a description of the mocks. It returns structured test cases (name, category, body) validated with Zod, not a whole file.
-4. Each case is checked before it is kept: it must parse, call `expect()`, and must not use `import`, `require`, `jest.mock`, `jest.requireActual` and similar module-loading calls, `process` methods that affect the test run (`exit`, `chdir`, ...), `module.exports`, or its own `describe`/`it`. It also must not stub or spy on the functions under test: calls inside the source file bypass spies, so only dependencies can be controlled. Rejected cases are listed with the reason.
+4. Each case is checked before it is kept: it must parse, use an `expect(...)` matcher, and must not use `import`, `require`, `jest.mock`, `jest.requireActual` and similar module-loading calls, `process` methods that affect the test run (`exit`, `chdir`, ...), `module.exports`, or its own `describe`/`it`. It also must not stub or spy on the functions under test: calls inside the source file bypass spies, so only dependencies can be controlled. Assertloom rejects obvious tautologies and adds `expect.hasAssertions()` so Jest fails a case that executes no assertions. Rejected cases are listed with the reason.
 5. Assertloom writes the mocks, imports, and `describe`/`it` blocks itself, parses the finished file, and saves it as `<name>.test.preview.<ext>` next to the source. Jest's default pattern ignores that name, because the tests have not been run yet.
 6. Assertloom runs the preview with Jest. If every test passes, it is saved as `<name>.test.<ext>` and the preview is deleted. If any fail, Assertloom tries to repair them (see below), and keeps the preview for review if failures remain. Use `--no-run` to skip running and repairing.
 
@@ -207,9 +207,9 @@ Failures are classified before anything is sent. Assertion, runtime, and timeout
 Limits:
 
 - At most 3 rounds (`--max-attempts 0` to `3`; `--no-repair` turns repair off). The loop also stops when everything passes, when the model proposes no usable fix, or before a round that could exceed `--max-cost`.
-- A round that makes a previously passing test fail is undone, and the loop stops.
+- If a previously passing test fails, is skipped, or disappears from the results, Assertloom reverts the round and stops.
 - Tests still failing at the end are kept as `it.skip` with the reason, so the file runs cleanly and the problems stay visible.
-- Repair only writes the generated test file. Every Jest run snapshots the source file first and restores it afterwards if a test changed it.
+- Repair only writes the generated test file. Every Jest run snapshots the source file first and restores it afterwards if a test changed it. The generation and CI reports set `sourceUnchanged` to `false` if any run restored the file.
 
 Use `--report <file>` to save JSON with the results of the first run, every repair round (requested changes, rejected proposals, before/after counts, token usage), and the final run.
 

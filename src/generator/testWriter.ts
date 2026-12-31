@@ -68,7 +68,7 @@ export function renderTestFile(options: {
     const tests = cases.map((c) => {
       const comment = c.skipReason ? `  // Assertloom skipped this test: ${c.skipReason.replace(/\s+/g, " ")}\n` : "";
       const it = c.skipReason ? "it.skip" : "it";
-      return `${comment}  ${it}(${JSON.stringify(c.name)}, ${c.async ? "async " : ""}() => {\n${indent(c.body, 4, options.extension)}\n  });`;
+      return `${comment}  ${it}(${JSON.stringify(c.name)}, ${c.async ? "async " : ""}() => {\n    expect.hasAssertions();\n${indent(c.body, 4, options.extension)}\n  });`;
     });
     return `describe(${JSON.stringify(binding.binding)}, () => {\n${tests.join("\n\n")}\n});`;
   });
