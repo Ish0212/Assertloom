@@ -39,3 +39,16 @@ Assertloom replaces the SDK's Git repository, commit and source location with pl
 ## Failure behavior
 
 Tracing is best effort. A missing key, an unreachable host or an SDK error leaves the command result unchanged. Assertloom shuts down the exporter before exiting. A printed trace ID identifies the run even if the host could not receive the trace.
+## Example trace
+
+```json
+{
+  "traceId": "<redacted>",
+  "spans": [
+    { "name": "command", "status": "ok" },
+    { "name": "analysis", "fileExtension": ".ts", "fileBasenameHash": "<hash>" },
+    { "name": "llm.generate", "provider": "<provider>", "model": "<model>" },
+    { "name": "jest", "status": "ok" }
+  ]
+}
+```
