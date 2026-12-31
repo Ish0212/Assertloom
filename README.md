@@ -12,7 +12,22 @@ Assertloom is an open-source CLI that reads a JavaScript or TypeScript file, gen
 
 <sub>A real session on [`examples/sample-project`](examples/sample-project/README.md), recorded with `scripts/record-demo.mjs` (pauses for the model shortened to 2 seconds). The raw recording is in `docs/demo.cast` and plays with `asciinema play docs/demo.cast`.</sub>
 
-> **Status: 0.5.0.** `analyze` statically extracts functions, dependencies, and how each import is used. `generate` writes Jest tests for every exported function, mocks the dependencies that do I/O (packages, databases, the file system, `fetch`), runs the tests with network access blocked, and repairs failing tests in up to three rounds within a spending limit. `run` reports pass/fail counts and coverage for any test file. `ci` and the [GitHub Action](#github-action) do all of this for the files a pull request changes. On 9 files from 9 open-source packages, all 73 kept tests pass and mean line coverage goes from 0% to 88.6%, for $0.07 in total ([benchmark](#benchmark)).
+> **Status: 0.6.0.** `analyze` statically extracts functions, dependencies, and how each import is used. `generate` writes Jest tests for every exported function, mocks the dependencies that do I/O (packages, databases, the file system, `fetch`), runs the tests with network access blocked, and repairs failing tests in up to three rounds within a spending limit. `run` reports pass/fail counts and coverage for any test file. `ci` and the [GitHub Action](#github-action) do all of this for the files a pull request changes. On 9 files from 9 open-source packages, all 73 kept tests pass and mean line coverage goes from 0% to 88.6%, for $0.07 in total ([benchmark](#benchmark)).
+
+## Incremental generation and existing tests
+
+```bash
+npx assertloom generate src/utils.ts --incremental --report results.json
+```
+
+The first successful run caches active test cases in `~/.cache/assertloom`. Later runs validate cached cases, request missing targets, and rerun the combined suite. A complete hit skips the initial generation call. Repairs and optional strengthening passes may still use the model. Provider configuration is still required. Use `--existing` alone to consider handwritten tests without caching.
+
+- The cache contains generated test code in plain text. Keep it private. Delete the cache directory to clear it. Dry runs and unexecuted previews do not populate it.
+- Changes to independent top-level function bodies invalidate those functions and directly referenced callers transitively. Shared code or signature changes can invalidate the whole file. Classes and unrecognized forms use conservative whole-file keys. This is static analysis of one file. Imported modules and dynamic calls are not tracked across files.
+- Both flags check `utils.test.ts`, `utils.spec.ts`, and `__tests__/utils.test.ts` using the source extension. They include up to 80 redacted test titles in the prompt and exclude exact duplicate callback bodies locally. Discovery covers direct `it` and `test` calls with literal titles. It does not detect all equivalent tests.
+- A handwritten destination stays intact by default. Use `--out src/utils.additional.test.ts` to save additional cases separately. Avoid `--force` when keeping existing work.
+
+The optional generation passes can be combined. For example, `npx assertloom generate src/utils.ts --incremental --improve-coverage --mutate --max-mutants 3 --report results.json` runs the coverage pass before mutation testing. These flags apply to `generate`. The CI command keeps its existing behavior.
 
 ## Coverage-guided generation
 

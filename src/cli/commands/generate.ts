@@ -38,6 +38,8 @@ interface GenerateOptions {
   keepReal: string[];
   allowNetwork?: boolean;
   maxCost: string;
+  incremental?: boolean;
+  existing?: boolean;
   mutate?: boolean;
   maxMutants: string;
   improveCoverage?: boolean;
@@ -139,6 +141,8 @@ export function registerGenerateCommand(program: Command): void {
     .option("--base-url <url>", "server URL for --provider openai-compatible (default: $ASSERTLOOM_BASE_URL)")
     .option("--out <path>", "where to write the tests (default: <file>.test.preview.<ext>, promoted to <file>.test.<ext> when all pass)")
     .option("--dry-run", "print the generated tests instead of writing or running them")
+    .option("--incremental", "reuse validated suites for unchanged functions from the local cache")
+    .option("--existing", "consider sibling test titles and skip duplicate bodies")
     .option("--mutate", "measure mutation score and target surviving mutations")
     .option("--max-mutants <n>", "maximum mutations per pass (1-25)", "5")
     .option("--improve-coverage", "try one extra generation pass for uncovered lines and branches")
@@ -211,7 +215,13 @@ async function runGenerate(
   const allowNetwork = !!options.allowNetwork;
 
   console.log(`Generating tests for ${source.inputPath} with ${provider.name} (${provider.model})...`);
-  const result = await generateTests({ source, provider, testPath, mock: options.mock, keepReal: options.keepReal, budget });
+  const existing = options.existing || options.incremental;
+  const result = await generateTests({
+    source, provider, testPath, mock: options.mock, keepReal: options.keepReal, budget,
+    incremental: options.incremental, existing, endpoint: options.baseUrl ?? process.env.ASSERTLOOM_BASE_URL,
+  });
+  if (result.reused) console.log("Reused " + result.reused.length + " cached suites");
+  if (result.existingCount) console.log("Considered " + result.existingCount + " existing test titles");
 
   const exported = result.analysis.functions.filter((f) => f.exported).length;
   const caseCount = result.suites.reduce((n, s) => n + s.cases.length, 0);
@@ -271,7 +281,7 @@ async function runGenerate(
     content = repair.content;
   }
 
-  const ctx = { source, provider, budget, generation: result, mock: options.mock, keepReal: options.keepReal, allowNetwork };
+  const ctx = { source, provider, budget, existing, generation: result, mock: options.mock, keepReal: options.keepReal, allowNetwork };
   const state = { run, content, suites: repair?.suites ?? result.suites, sourceUnchanged: repair?.sourceUnchanged ?? !run.sourceRestored };
   const report = buildReport(source.inputPath, result, run, repair, budget, traceId);
   const coveragePass = options.improveCoverage ? await improveCoverage(ctx, state) : undefined;
@@ -289,7 +299,7 @@ async function runGenerate(
   if (coveragePass?.added && run.coverage) console.log("Coverage: " + formatCoverage(run.coverage));
   if (options.report) {
     await writeFile(options.report, JSON.stringify({
-      ...report, coveragePass, mutation, final: summarize(run), sourceUnchanged: state.sourceUnchanged,
+      ...report, reused: result.reused, existingCount: result.existingCount, coveragePass, mutation, final: summarize(run), sourceUnchanged: state.sourceUnchanged,
       costUsd: budget.spentUsd ?? null, totalUsage: budget.usage,
     }, null, 2));
     console.log(`  Report written to ${relative(path.resolve(options.report))}`);
@@ -308,6 +318,10 @@ async function runGenerate(
     console.log(`\nTests kept in ${relative(result.testPath)} for review.`);
     process.exitCode = 1;
     return run.status === "error" ? "error" : "partial";
+  }
+
+  if (result.saveCache && state.sourceUnchanged && run.passed > 0) {
+    await result.saveCache(state.suites);
   }
 
   if (testPath) {

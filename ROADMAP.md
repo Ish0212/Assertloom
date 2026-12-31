@@ -12,8 +12,9 @@ Assertloom was built in eight milestones. All eight are done; what comes next is
 6. **Dependency mocking.** Mocks for packages, built-ins, local modules, and `fetch`, shaped from static usage.
 7. **Evaluation and hardening.** Network guard, spending limit, cost tracking, overwrite diffs, benchmark on nine open-source packages, and CI.
 8. **Open-source release.** npm package with provenance, documentation, sample project, and contribution guidelines.
-
 9. **Coverage-guided generation.** Target missed statements and branches, then measure the candidate suite.
+10. **Mutation testing.** Check bounded operator mutations and verify new tests against survivors.
+11. **Incremental generation.** Reuse validated suites and consider existing handwritten tests.
 
 ## Next
 

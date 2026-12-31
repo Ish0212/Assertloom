@@ -2,6 +2,12 @@
 
 All notable changes to Assertloom are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## 0.6.0 - Unreleased
+
+### Added
+
+- Add `--incremental` for local reuse of passing test cases and `--existing` to consider handwritten test titles and filter duplicate bodies.
+
 ## 0.5.0 - Unreleased
 
 ### Added

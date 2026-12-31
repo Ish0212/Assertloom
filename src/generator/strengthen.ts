@@ -30,6 +30,7 @@ export interface Context {
   mock?: string[];
   keepReal?: string[];
   allowNetwork: boolean;
+  existing?: boolean;
 }
 
 export function improvesCoverage(before: RunResult, after: RunResult) {

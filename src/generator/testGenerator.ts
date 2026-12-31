@@ -15,6 +15,7 @@ import {
   traceSpan,
   updateSpanMetadata,
 } from "../tracing/index.js";
+import { existingTests, openCache } from "./incremental.js";
 import { planImports } from "./importPlan.js";
 import { planMocks, type MockPlan } from "./mocks.js";
 import { GenerationSchema } from "./schema.js";
@@ -43,6 +44,9 @@ export interface GenerationResult {
   model: string;
   usage: TokenUsage;
   redactions: number;
+  reused?: string[];
+  existingCount?: number;
+  saveCache?: (suites: ValidatedSuite[]) => Promise<void>;
 }
 
 interface GenerationOptions {
@@ -55,6 +59,10 @@ interface GenerationOptions {
   keepReal?: string[];
   budget?: Budget;
   guidance?: string;
+  incremental?: boolean;
+  existing?: boolean;
+  cacheDir?: string;
+  endpoint?: string;
 }
 
 async function prepareGeneration(options: GenerationOptions, testPath: string) {
@@ -79,17 +87,27 @@ async function prepareGeneration(options: GenerationOptions, testPath: string) {
     keepReal: options.keepReal,
   });
   const redacted = redactSecrets(code);
+  const existing = options.existing ? await existingTests(source) : undefined;
+  const cache = options.incremental && !options.guidance ? await openCache(source, code, plan.bindings, [
+    "0.6.0", GENERATION_SYSTEM_PROMPT, options.provider.name, options.provider.model, options.endpoint,
+    testPath, mocks.summary, mocks.setup, options.mock, options.keepReal, existing?.titles,
+  ], options.cacheDir) : undefined;
+  const cached = (cache?.hits ?? []).filter(suite => {
+    const checked = validateGeneration({ suites: [suite] }, plan.bindings, source.extension);
+    return !checked.rejected.length && !suite.cases.some(c => existing?.duplicate(c.body));
+  });
+  const missing = plan.bindings.filter(b => !cached.some(s => s.functionName === b.binding));
   const basePrompt = buildGenerationPrompt({
     analysis,
     code: redacted.code,
-    bindings: plan.bindings,
+    bindings: missing,
     testFileName: path.basename(testPath),
     mockSummary: mocks.summary,
   });
 
   if (isTracingEnabled()) updateSpanMetadata(analysisMetadata({ analysis, mocks, redactions: redacted.redactions }));
-  const prompt = options.guidance ? basePrompt + "\n" + options.guidance : basePrompt;
-  return { analysis, plan, mocks, redacted, prompt };
+  const prompt = [basePrompt, existing?.hint, options.guidance].filter(Boolean).join("\n");
+  return { analysis, plan, mocks, redacted, prompt, existing, cache, cached, missing };
 }
 
 export async function generateTests(options: GenerationOptions): Promise<GenerationResult> {
@@ -104,10 +122,10 @@ export async function generateTests(options: GenerationOptions): Promise<Generat
 async function generateTestsInner(options: GenerationOptions): Promise<GenerationResult> {
   const { source, provider, budget } = options;
   const testPath = options.testPath ?? previewPathFor(source.absolutePath);
-  const { analysis, plan, mocks, redacted, prompt } = await traceSpan("assertloom.analyze", "tool", {}, () =>
+  const { analysis, plan, mocks, redacted, prompt, existing, cache, cached, missing } = await traceSpan("assertloom.analyze", "tool", {}, () =>
     prepareGeneration(options, testPath),
   );
-  if (budget && !budget.allows({ inputTokens: promptTokens(GENERATION_SYSTEM_PROMPT, prompt), outputTokens: MAX_OUTPUT_TOKENS })) {
+  if (missing.length && budget && !budget.allows({ inputTokens: promptTokens(GENERATION_SYSTEM_PROMPT, prompt), outputTokens: MAX_OUTPUT_TOKENS })) {
     throw new BudgetExceededError(
       budget.priced
         ? `Generating tests for ${analysis.file} could exceed the spending limit of ${formatUsd(budget.maxUsd)}; raise it with --max-cost.`
@@ -115,7 +133,7 @@ async function generateTestsInner(options: GenerationOptions): Promise<Generatio
     );
   }
 
-  const response = await traceModelCall(provider, "generate", () =>
+  const response = missing.length ? await traceModelCall(provider, "generate", () =>
     provider.generateStructured({
       system: GENERATION_SYSTEM_PROMPT,
       prompt,
@@ -123,10 +141,21 @@ async function generateTestsInner(options: GenerationOptions): Promise<Generatio
       schemaName: "assertloom_tests",
       maxOutputTokens: MAX_OUTPUT_TOKENS,
     }),
-  );
+  ) : { data: { suites: [] }, usage: { inputTokens: 0, outputTokens: 0 }, model: provider.model };
   budget?.add(response.usage);
 
-  const { suites, rejected } = validateGeneration(response.data, plan.bindings, source.extension);
+  const fresh = response.data.suites.filter(s => !cached.some(c => c.functionName === s.functionName));
+  const { suites, rejected } = validateGeneration({ suites: [...cached, ...fresh] }, plan.bindings, source.extension);
+  if (existing) {
+    for (const suite of suites) {
+      suite.cases = suite.cases.filter(c => {
+        if (!existing.duplicate(c.body)) return true;
+        rejected.push({ functionName: suite.binding.binding, name: c.name, reason: "duplicates an existing test body" });
+        return false;
+      });
+    }
+    for (let i = suites.length - 1; i >= 0; i--) if (!suites[i].cases.length) suites.splice(i, 1);
+  }
   if (suites.length === 0) {
     throw new GenerationError(`The model returned no usable test cases (${rejected.length} rejected).`);
   }
@@ -148,5 +177,8 @@ async function generateTestsInner(options: GenerationOptions): Promise<Generatio
     model: response.model,
     usage: response.usage,
     redactions: redacted.redactions,
+    reused: cache ? cached.map(s => s.functionName) : undefined,
+    existingCount: existing?.titles.length,
+    saveCache: cache?.save,
   };
 }
