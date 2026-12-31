@@ -6,6 +6,7 @@ import { Budget, estimateCost, formatUsd } from "../../ai/pricing.js";
 import type { TokenUsage } from "../../ai/provider.js";
 import { UserError } from "../../errors.js";
 import { generateTests, testPathFor, TestFileExistsError, writeTestFile, type GenerationResult } from "../../generator/index.js";
+import { improveMutations } from "../../generator/mutations.js";
 import { improveCoverage } from "../../generator/strengthen.js";
 import { MAX_REPAIR_ATTEMPTS, repairTests, summarize, type RepairResult, type StopReason } from "../../repair/index.js";
 import { runJest, type RunResult } from "../../runner/index.js";
@@ -37,6 +38,8 @@ interface GenerateOptions {
   keepReal: string[];
   allowNetwork?: boolean;
   maxCost: string;
+  mutate?: boolean;
+  maxMutants: string;
   improveCoverage?: boolean;
   trace?: boolean;
   traceHost?: string;
@@ -136,6 +139,8 @@ export function registerGenerateCommand(program: Command): void {
     .option("--base-url <url>", "server URL for --provider openai-compatible (default: $ASSERTLOOM_BASE_URL)")
     .option("--out <path>", "where to write the tests (default: <file>.test.preview.<ext>, promoted to <file>.test.<ext> when all pass)")
     .option("--dry-run", "print the generated tests instead of writing or running them")
+    .option("--mutate", "measure mutation score and target surviving mutations")
+    .option("--max-mutants <n>", "maximum mutations per pass (1-25)", "5")
     .option("--improve-coverage", "try one extra generation pass for uncovered lines and branches")
     .option("--no-run", "write the preview file without running it")
     .option("--no-repair", "do not try to repair failing tests")
@@ -176,6 +181,9 @@ async function runGenerate(
   options: GenerateOptions,
   { traceId, metadata, version }: { traceId?: string; metadata?: TraceMetadata; version: string },
 ) {
+  const maxMutants = Number(options.maxMutants);
+  if (!Number.isInteger(maxMutants) || maxMutants < 1 || maxMutants > 25) throw new UserError("--max-mutants must be an integer from 1 to 25.");
+  if (options.mutate && (!options.run || options.dryRun)) throw new UserError("--mutate requires a test run.");
   if (options.improveCoverage && (!options.run || options.dryRun)) throw new UserError("--improve-coverage requires a test run.");
   const maxAttempts = Number(options.maxAttempts);
   if (!Number.isInteger(maxAttempts) || maxAttempts < 0 || maxAttempts > MAX_REPAIR_ATTEMPTS) {
@@ -268,12 +276,20 @@ async function runGenerate(
   const report = buildReport(source.inputPath, result, run, repair, budget, traceId);
   const coveragePass = options.improveCoverage ? await improveCoverage(ctx, state) : undefined;
   if (coveragePass) console.log("Coverage pass: " + coveragePass.reason + " (" + coveragePass.added + " added)");
+  const mutation = options.mutate ? await improveMutations(ctx, state, maxMutants) : undefined;
+  if (mutation) {
+    const { before, after, pass } = mutation;
+    const percent = (n: number | null) => n === null ? "n/a" : n + "%";
+    console.log("Mutation score: " + percent(before.percent) + " -> " + percent(after.percent) +
+      " (" + after.killed + " killed, " + after.survived + " survived, " + after.inconclusive + " inconclusive)");
+    if (pass) console.log("Mutation pass: " + pass.reason + " (" + pass.added + " added)");
+  }
   run = state.run;
   content = state.content;
   if (coveragePass?.added && run.coverage) console.log("Coverage: " + formatCoverage(run.coverage));
   if (options.report) {
     await writeFile(options.report, JSON.stringify({
-      ...report, coveragePass, final: summarize(run), sourceUnchanged: state.sourceUnchanged,
+      ...report, coveragePass, mutation, final: summarize(run), sourceUnchanged: state.sourceUnchanged,
       costUsd: budget.spentUsd ?? null, totalUsage: budget.usage,
     }, null, 2));
     console.log(`  Report written to ${relative(path.resolve(options.report))}`);
