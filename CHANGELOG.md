@@ -2,31 +2,20 @@
 
 All notable changes to Assertloom are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
-## 0.6.0 - Unreleased
+## 0.6.0 - 2026-12-31
 
 ### Added
 
-- Add `--incremental` for local reuse of passing test cases and `--existing` to consider handwritten test titles and filter duplicate bodies.
-
-## 0.5.0 - Unreleased
-
-### Added
-
-- Add `--mutate` and `--max-mutants` with control runs, mutation scores and a verified supplemental generation pass.
-
-## 0.4.0 - Unreleased
-
-### Added
-
-- Add `generate --improve-coverage` with one budgeted pass for missed statements and branches. Validate target references in generated tests and repairs.
-
-## 0.3.1 - Unreleased
+- Use `generate --incremental` to reuse passing cases for unchanged functions. Cached cases are validated and rerun. Use `--existing` to consider handwritten test titles and filter duplicate bodies without caching.
+- Use `--improve-coverage` to target missed statements and branches. Keep the new cases only when coverage improves and the suite passes.
+- Use `--mutate` and `--max-mutants` to measure how many operator changes the tests catch and generate cases for surviving mutations. Temporary copies keep the original source in place.
+- Include supplemental pass results, cache reuse and total token usage in JSON reports. All model calls share the command budget.
 
 ### Fixed
 
-- Require a matcher in generated and repaired tests, reject obvious tautologies, and use Jest's `expect.hasAssertions()` to catch tests that execute no assertions.
+- Require target references and matcher calls in generated and repaired tests. Reject obvious tautologies and fail tests that execute no assertions.
 - Revert repairs when a previously passing case fails, is skipped, or disappears from the results.
-- Preserve source restoration flags from the first run through the final report. Limit restoration to individual test runs so edits between runs survive.
+- Preserve source restoration flags from the first run through the final report and keep edits made between test runs.
 - Exclude rejected and reverted proposals from CI removal and suspected bug counts.
 
 ## 0.3.0 - 2026-12-31
