@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { readCoverage, realPath } from "./coverage.js";
+import { readGaps, readCoverage, realPath } from "./coverage.js";
 import { writeRunConfig } from "./jestConfig.js";
 import { writeNetworkGuard } from "./networkGuard.js";
 import { detectJestSetup, jestCanStartIn, type JestSetup } from "./project.js";
@@ -169,6 +169,7 @@ export async function runJest(options: RunOptions): Promise<RunResult> {
       skipped,
       total: tests.length,
       infra,
+      gaps: infra || vitest ? undefined : await readGaps(path.join(coverageDir, "coverage-final.json"), sourcePath),
       coverage: infra ? undefined : await readCoverage(path.join(coverageDir, "coverage-summary.json"), sourcePath),
       durationMs,
     };

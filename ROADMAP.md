@@ -13,12 +13,13 @@ Assertloom was built in eight milestones. All eight are done; what comes next is
 7. **Evaluation and hardening.** Network guard, spending limit, cost tracking, overwrite diffs, benchmark on nine open-source packages, and CI.
 8. **Open-source release.** npm package with provenance, documentation, sample project, and contribution guidelines.
 
+9. **Coverage-guided generation.** Target missed statements and branches, then measure the candidate suite.
+
 ## Next
 
 Ordered roughly by impact on the benchmark:
 
 - **Retry rejected cases.** Cases rejected by validation (syntax errors, forbidden calls) are dropped today. Sending them back once with the reason should recover most of them.
-- **Branch-aware generation.** Branch coverage trails line coverage (81% vs. 95%). Pass the model the branches the first run missed and ask for tests that reach them.
 - **UMD and factory exports.** Recognize `module.exports = factory()` and UMD wrappers such as `slugify`'s.
 - **Directory mode.** `assertloom generate src/` to process many files with one spending limit and a summary.
 - **More providers.** Anthropic, Google, and local models through the existing provider interface.

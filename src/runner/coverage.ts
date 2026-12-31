@@ -49,3 +49,27 @@ export async function readCoverage(summaryPath: string, sourcePath: string): Pro
     branches: percent(entry.branches),
   };
 }
+
+interface Span { start: { line: number } }
+interface Detail {
+  statementMap: Record<string, Span>;
+  branchMap: Record<string, { locations: Span[] }>;
+  s: Record<string, number>;
+  b: Record<string, number[]>;
+}
+
+export async function readGaps(file: string, sourcePath: string) {
+  try {
+    const data: Record<string, Detail> = JSON.parse(await readFile(file, "utf8"));
+    const entry = Object.entries(data).find(([key]) => samePath(key, sourcePath))?.[1];
+    if (!entry) return;
+    const lines = (values: number[]) => [...new Set(values.filter(n => Number.isInteger(n) && n > 0))].sort((a, b) => a - b);
+    return {
+      statements: lines(Object.entries(entry.s).flatMap(([id, n]) => n ? [] : [entry.statementMap[id]?.start.line])),
+      branches: lines(Object.entries(entry.b).flatMap(([id, hits]) =>
+        hits.flatMap((n, i) => n ? [] : [entry.branchMap[id]?.locations[i]?.start.line]))),
+    };
+  } catch {
+    return undefined; // Coverage is optional when a project customizes Jest.
+  }
+}

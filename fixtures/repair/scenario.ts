@@ -7,7 +7,7 @@
  * | applyDiscount › applies a 15% discount     | wrong expected value (17)          | assertion  | fixed in attempt 1 (16.99)                   |
  * | applyDiscount › rejects percentages > 100  | passes                             |            | must keep passing                            |
  * | formatPrice › formats cents as dollars     | wrong format ("$12.50")            | assertion  | fixed in attempt 1 ("USD 12.50")             |
- * | formatPrice › uses the given currency      | misspelled binding (formatprice)   | runtime    | fixed in attempt 1                           |
+ * | formatPrice › uses the given currency      | calls toFixed on a string          | runtime    | fixed in attempt 1                           |
  * | parseQuantity › parses integers            | passes                             |            | must keep passing                            |
  * | parseQuantity › rejects non-numeric input  | wrong error message                | assertion  | attempt 1 proposal uses require() and is     |
  * |                                            |                                    |            | rejected; fixed in attempt 2                 |
@@ -32,7 +32,7 @@ export const initialGeneration: Generation = {
       functionName: "formatPrice",
       cases: [
         { name: "formats cents as dollars", category: "normal", body: 'expect(formatPrice(1250)).toBe("$12.50");' },
-        { name: "uses the given currency", category: "normal", body: 'expect(formatprice(500, "EUR")).toBe("EUR 5.00");' },
+        { name: "uses the given currency", category: "normal", body: 'expect(formatPrice(500, "EUR").toFixed(2)).toBe("EUR 5.00");' },
       ],
     },
     {

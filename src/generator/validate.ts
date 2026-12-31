@@ -88,6 +88,7 @@ export function checkBody(
   extension: SupportedExtension,
   /** Names the target functions are imported as; they are real code, never mocks. */
   targets: ReadonlySet<string> = new Set(),
+  target?: Binding,
 ): { error: string } | { async: boolean } {
   if (body.length > MAX_BODY_LENGTH) return { error: `body is longer than ${MAX_BODY_LENGTH} characters` };
 
@@ -106,6 +107,7 @@ export function checkBody(
 
   let hasExpect = false;
   let hasMatcher = false;
+  let referencesTarget = false;
   let usesAwait = false;
   let problem: string | undefined;
 
@@ -150,6 +152,7 @@ export function checkBody(
     Identifier(path) {
       const { name } = path.node;
       const global = path.isReferencedIdentifier() && !path.scope.getBinding(name);
+      if (global && name === (target?.classBinding ?? target?.binding)) referencesTarget = true;
       const parent = path.parent;
       const member = isMember(parent) && parent.object === path.node ? memberName(parent) : null;
       const called = isMember(parent) && (path.parentPath.parent as { callee?: Node }).callee === parent;
@@ -185,6 +188,7 @@ export function checkBody(
   if (problem) return { error: problem };
   if (!hasExpect) return { error: "does not call expect()" };
   if (!hasMatcher) return { error: "needs a meaningful expect(...).matcher(...) assertion" };
+  if (target && !referencesTarget) return { error: "does not reference the target binding" };
   return { async: usesAwait };
 }
 
@@ -222,7 +226,7 @@ export function validateGeneration(generation: Generation, bindings: Binding[], 
         continue;
       }
 
-      const check = checkBody(testCase.body, extension, targets);
+      const check = checkBody(testCase.body, extension, targets, binding);
       if ("error" in check) {
         reject(check.error);
         continue;

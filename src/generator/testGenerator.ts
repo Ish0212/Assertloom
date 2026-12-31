@@ -54,6 +54,7 @@ interface GenerationOptions {
   /** Modules to keep real even if Assertloom would mock them. */
   keepReal?: string[];
   budget?: Budget;
+  guidance?: string;
 }
 
 async function prepareGeneration(options: GenerationOptions, testPath: string) {
@@ -78,7 +79,7 @@ async function prepareGeneration(options: GenerationOptions, testPath: string) {
     keepReal: options.keepReal,
   });
   const redacted = redactSecrets(code);
-  const prompt = buildGenerationPrompt({
+  const basePrompt = buildGenerationPrompt({
     analysis,
     code: redacted.code,
     bindings: plan.bindings,
@@ -87,6 +88,7 @@ async function prepareGeneration(options: GenerationOptions, testPath: string) {
   });
 
   if (isTracingEnabled()) updateSpanMetadata(analysisMetadata({ analysis, mocks, redactions: redacted.redactions }));
+  const prompt = options.guidance ? basePrompt + "\n" + options.guidance : basePrompt;
   return { analysis, plan, mocks, redacted, prompt };
 }
 

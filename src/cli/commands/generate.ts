@@ -6,6 +6,7 @@ import { Budget, estimateCost, formatUsd } from "../../ai/pricing.js";
 import type { TokenUsage } from "../../ai/provider.js";
 import { UserError } from "../../errors.js";
 import { generateTests, testPathFor, TestFileExistsError, writeTestFile, type GenerationResult } from "../../generator/index.js";
+import { improveCoverage } from "../../generator/strengthen.js";
 import { MAX_REPAIR_ATTEMPTS, repairTests, summarize, type RepairResult, type StopReason } from "../../repair/index.js";
 import { runJest, type RunResult } from "../../runner/index.js";
 import { formatCoverage, printRunResult } from "../report.js";
@@ -36,6 +37,7 @@ interface GenerateOptions {
   keepReal: string[];
   allowNetwork?: boolean;
   maxCost: string;
+  improveCoverage?: boolean;
   trace?: boolean;
   traceHost?: string;
 }
@@ -134,6 +136,7 @@ export function registerGenerateCommand(program: Command): void {
     .option("--base-url <url>", "server URL for --provider openai-compatible (default: $ASSERTLOOM_BASE_URL)")
     .option("--out <path>", "where to write the tests (default: <file>.test.preview.<ext>, promoted to <file>.test.<ext> when all pass)")
     .option("--dry-run", "print the generated tests instead of writing or running them")
+    .option("--improve-coverage", "try one extra generation pass for uncovered lines and branches")
     .option("--no-run", "write the preview file without running it")
     .option("--no-repair", "do not try to repair failing tests")
     .option("--max-attempts <n>", `repair rounds, 0-${MAX_REPAIR_ATTEMPTS}`, String(MAX_REPAIR_ATTEMPTS))
@@ -173,6 +176,7 @@ async function runGenerate(
   options: GenerateOptions,
   { traceId, metadata, version }: { traceId?: string; metadata?: TraceMetadata; version: string },
 ) {
+  if (options.improveCoverage && (!options.run || options.dryRun)) throw new UserError("--improve-coverage requires a test run.");
   const maxAttempts = Number(options.maxAttempts);
   if (!Number.isInteger(maxAttempts) || maxAttempts < 0 || maxAttempts > MAX_REPAIR_ATTEMPTS) {
     throw new UserError(`--max-attempts must be a whole number from 0 to ${MAX_REPAIR_ATTEMPTS}.`);
@@ -259,8 +263,19 @@ async function runGenerate(
     content = repair.content;
   }
 
+  const ctx = { source, provider, budget, generation: result, mock: options.mock, keepReal: options.keepReal, allowNetwork };
+  const state = { run, content, suites: repair?.suites ?? result.suites, sourceUnchanged: repair?.sourceUnchanged ?? !run.sourceRestored };
+  const report = buildReport(source.inputPath, result, run, repair, budget, traceId);
+  const coveragePass = options.improveCoverage ? await improveCoverage(ctx, state) : undefined;
+  if (coveragePass) console.log("Coverage pass: " + coveragePass.reason + " (" + coveragePass.added + " added)");
+  run = state.run;
+  content = state.content;
+  if (coveragePass?.added && run.coverage) console.log("Coverage: " + formatCoverage(run.coverage));
   if (options.report) {
-    await writeFile(options.report, JSON.stringify(buildReport(source.inputPath, result, run, repair, budget, traceId), null, 2));
+    await writeFile(options.report, JSON.stringify({
+      ...report, coveragePass, final: summarize(run), sourceUnchanged: state.sourceUnchanged,
+      costUsd: budget.spentUsd ?? null, totalUsage: budget.usage,
+    }, null, 2));
     console.log(`  Report written to ${relative(path.resolve(options.report))}`);
   }
 

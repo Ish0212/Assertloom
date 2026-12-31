@@ -2,6 +2,12 @@
 
 All notable changes to Assertloom are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## 0.4.0 - Unreleased
+
+### Added
+
+- Add `generate --improve-coverage` with one budgeted pass for missed statements and branches. Validate target references in generated tests and repairs.
+
 ## 0.3.1 - Unreleased
 
 ### Fixed

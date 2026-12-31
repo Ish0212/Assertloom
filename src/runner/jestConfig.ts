@@ -43,7 +43,7 @@ export function defaultJestConfig(root: string, files: RunFiles): Record<string,
     moduleNameMapper: { "^(\\.{1,2}/.*)\\.js$": "$1" },
     collectCoverageFrom: [coverageGlob(root, files.sourcePath)],
     coverageProvider: "v8",
-    coverageReporters: ["json-summary"],
+    coverageReporters: ["json-summary", "json"],
     coverageDirectory: files.coverageDir,
   };
 }
@@ -53,7 +53,7 @@ function wrapperModule(baseConfigExpression: string, baseDir: string, files: Run
   const overrides = {
     testRegex: testRegexFor(files.testPath),
     coverageProvider: "v8",
-    coverageReporters: ["json-summary"],
+    coverageReporters: ["json-summary", "json"],
     coverageDirectory: files.coverageDir,
   };
 

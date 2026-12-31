@@ -32,6 +32,7 @@ export interface RunResult {
   total: number;
   infra?: InfraFailure;
   coverage?: CoverageMetrics;
+  gaps?: { statements: number[]; branches: number[] };
   durationMs: number;
   /** Where the Jest binary and configuration came from. */
   setup: string;
