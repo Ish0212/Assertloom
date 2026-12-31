@@ -2,6 +2,12 @@
 
 All notable changes to Assertloom are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+### Added
+
+- Show a redacted example of model usage and test outcomes in the [tracing guide](docs/tracing.md).
+
 ## 0.6.0 - 2026-12-31
 
 ### Added
