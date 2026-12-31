@@ -189,7 +189,6 @@ Current limitations:
 - Modules loaded with dynamic `import()` are not mocked.
 - Projects whose Jest config runs native ESM (`transform: {}` with `--experimental-vm-modules`) don't apply `jest.mock()`; the bundled config is not affected.
 - Generated TypeScript tests run correctly, but may not pass `tsc` type checking when the model calls mock methods without `jest.mocked(...)`.
-- Classes exported by the source are not tested yet.
 
 ## Repairing failing tests
 
@@ -394,6 +393,7 @@ All eight milestones are done: CLI foundation, AST analyzer, AI test generation,
 
 Bug reports, benchmark results on other projects, and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for setup and guidelines, and [SECURITY.md](SECURITY.md) for reporting vulnerabilities privately.
 
+\nNew to the project? Start with a [good first issue](https://github.com/Ish0212/Assertloom/labels/good%20first%20issue).
 Releases are published to npm by the [release workflow](.github/workflows/release.yml) when a `v*` tag is pushed, with [npm provenance](https://docs.npmjs.com/generating-provenance-statements) linking each version to the commit and workflow run that built it. If npm stages a version for review (it does for a package's first release), a maintainer approves it with 2FA in the package's Staged Packages tab on npmjs.com or with `npm stage approve <stage-id>` before it becomes installable.
 
 ## License

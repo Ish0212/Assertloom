@@ -19,7 +19,6 @@ Ordered roughly by impact on the benchmark:
 
 - **Retry rejected cases.** Cases rejected by validation (syntax errors, forbidden calls) are dropped today. Sending them back once with the reason should recover most of them.
 - **Branch-aware generation.** Branch coverage trails line coverage (81% vs. 95%). Pass the model the branches the first run missed and ask for tests that reach them.
-- **Classes.** Generate tests for exported classes and their methods.
 - **UMD and factory exports.** Recognize `module.exports = factory()` and UMD wrappers such as `slugify`'s.
 - **Directory mode.** `assertloom generate src/` to process many files with one spending limit and a summary.
 - **More providers.** Anthropic, Google, and local models through the existing provider interface.
