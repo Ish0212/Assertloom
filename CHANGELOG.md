@@ -2,11 +2,16 @@
 
 All notable changes to Assertloom are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
-## Unreleased
+## 0.3.0 - 2026-12-31
 
 ### Added
 
+- Class support for test generation.
 - [Opt-in tracing with traceroot](docs/tracing.md) for `assertloom generate --trace` or `ASSERTLOOM_TRACE=1`. Traces record counts, outcomes, tokens and estimated cost when available. Tracing failures leave the command result unchanged. Set `--trace-host` or `TRACEROOT_HOST_URL` to use a self-hosted instance.
+
+### Changed
+
+- CI budget raised to $0.20.
 
 ## 0.2.0 - 2026-11-01
 
