@@ -6,14 +6,15 @@
  *   npm run bench -- --only ms,cookie     # a subset
  *   npm run bench -- --model gpt-5.4      # another model
  *
- * Needs OPENAI_API_KEY. Results go to bench/results/latest.{json,md}.
+ * Use --fast or --quality to write separate reports under bench/results/<mode>/.
+ * Needs OPENAI_API_KEY. Unflagged runs write bench/results/latest.{json,md}.
  */
 import { execSync } from "node:child_process";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { parseArgs } from "node:util";
-import { createProvider, type ProviderOptions } from "../src/ai/index.js";
+import { createProvider, generationMode, type ProviderOptions } from "../src/ai/index.js";
 import { Budget, formatUsd, PRICES_CHECKED } from "../src/ai/pricing.js";
 import { validateSourceFile } from "../src/cli/validateFile.js";
 import { generateTests, writeTestFile, type GenerationResult } from "../src/generator/index.js";
@@ -23,7 +24,6 @@ import { TARGETS, type Target } from "./targets.js";
 
 const benchDir = import.meta.dirname;
 const cacheDir = path.join(benchDir, ".cache");
-const resultsDir = path.join(benchDir, "results");
 
 interface TargetResult {
   package: string;
@@ -33,6 +33,7 @@ interface TargetResult {
   testedFunctions: number;
   generated: number;
   accepted: number;
+  syntaxRetry?: GenerationResult["syntaxRetry"];
   /** Why generated cases failed validation, with counts. */
   rejected: Record<string, number>;
   mocked: string[];
@@ -103,6 +104,7 @@ async function benchmark(target: Target, providerName: string, options: Provider
       testedFunctions: generation.suites.length,
       generated: accepted + generation.rejected.length,
       accepted,
+      syntaxRetry: generation.syntaxRetry,
       mocked: [...generation.mocks.mocked.map((m) => m.source), ...generation.mocks.globals.map((g) => `global ${g}`)],
     });
     for (const { reason } of generation.rejected) result.rejected[reason] = (result.rejected[reason] ?? 0) + 1;
@@ -266,6 +268,8 @@ async function main() {
     options: {
       provider: { type: "string", default: "openai" },
       model: { type: "string" },
+      fast: { type: "boolean" },
+      quality: { type: "boolean" },
       "base-url": { type: "string" },
       only: { type: "string" },
       "max-cost": { type: "string", default: "0.5" },
@@ -275,8 +279,11 @@ async function main() {
   const targets = only ? TARGETS.filter((t) => only.includes(t.package.split("@")[0])) : TARGETS;
   if (targets.length === 0) throw new Error(`No targets match --only ${values.only}`);
 
-  const providerOptions: ProviderOptions = { model: values.model, baseUrl: values["base-url"] };
+  const mode = generationMode(values);
+  const providerOptions: ProviderOptions = { mode, model: values.model, baseUrl: values["base-url"] };
   const model = createProvider(values.provider, providerOptions).model;
+  // Only use known directory names, never arbitrary --model input.
+  const resultsDir = path.join(benchDir, "results", mode && model === "gpt-6-luna" ? "gpt-6-luna" : "", mode ?? "");
   const testsDir = path.join(resultsDir, "tests");
   await rm(testsDir, { recursive: true, force: true });
   await mkdir(testsDir, { recursive: true });
@@ -295,6 +302,7 @@ async function main() {
 
   const pkg = JSON.parse(await readFile(path.join(benchDir, "..", "package.json"), "utf8")) as { version: string };
   const meta = {
+    Mode: mode ?? "default",
     Date: new Date().toISOString().slice(0, 10),
     Assertloom: pkg.version,
     Model: `${model} (${values.provider})`,

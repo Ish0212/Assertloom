@@ -40,23 +40,27 @@ export class OpenAICompatibleProvider implements LLMProvider {
       throw new ProviderError(`Request to ${this.baseURL} failed${status}: ${(error as Error).message}`);
     }
 
+    const usage = completion.usage && {
+      inputTokens: completion.usage.prompt_tokens ?? 0,
+      outputTokens: completion.usage.completion_tokens ?? 0,
+    };
     const choice = completion.choices[0];
-    if (choice?.finish_reason === "length") throw new ProviderError("The model's response was cut off (max_tokens).");
+    if (choice?.finish_reason === "length") throw new ProviderError("The model's response was cut off (max_tokens).", usage);
     let json: unknown;
     try {
       json = JSON.parse(choice?.message.content ?? "");
     } catch {
-      throw new ProviderError(`${this.model} returned no JSON output. Check that the server supports JSON-schema response formats.`);
+      throw new ProviderError(`${this.model} returned no JSON output. Check that the server supports JSON-schema response formats.`, usage);
     }
     const parsed = request.schema.safeParse(json);
     if (!parsed.success) {
-      throw new ProviderError(`${this.model} returned output that does not match the ${request.schemaName} schema: ${parsed.error.message}`);
+      throw new ProviderError(`${this.model} returned output that does not match the ${request.schemaName} schema: ${parsed.error.message}`, usage);
     }
 
     return {
       data: parsed.data,
       model: completion.model || this.model,
-      usage: { inputTokens: completion.usage?.prompt_tokens ?? 0, outputTokens: completion.usage?.completion_tokens ?? 0 },
+      usage: usage ?? { inputTokens: 0, outputTokens: 0 },
     };
   }
 }

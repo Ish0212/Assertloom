@@ -1,7 +1,7 @@
 import { rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { Option, type Command } from "commander";
-import { createProvider, PROVIDERS } from "../../ai/index.js";
+import { createProvider, generationMode, PROVIDERS } from "../../ai/index.js";
 import { Budget, estimateCost, formatUsd } from "../../ai/pricing.js";
 import type { TokenUsage } from "../../ai/provider.js";
 import { UserError } from "../../errors.js";
@@ -27,6 +27,8 @@ import {
 interface GenerateOptions {
   provider: string;
   model?: string;
+  fast?: boolean;
+  quality?: boolean;
   baseUrl?: string;
   out?: string;
   dryRun?: boolean;
@@ -114,9 +116,11 @@ function buildReport(file: string, generation: GenerationResult, run: RunResult,
   return {
     file,
     model: generation.model,
+    generationMode: generation.generationMode,
     mocks: { mocked: generation.mocks.mocked, real: generation.mocks.real, globals: generation.mocks.globals },
     generated: generation.suites.reduce((n, s) => n + s.cases.length, 0),
     rejected: generation.rejected,
+    syntaxRetry: generation.syntaxRetry,
     initial: repair?.initial ?? summarize(run),
     attempts: repair?.attempts ?? [],
     gaveUp: repair?.gaveUp ?? [],
@@ -138,6 +142,8 @@ export function registerGenerateCommand(program: Command): void {
     .description("Generate and run Jest tests, leaving failures active for human review")
     .argument("<file>", "path to a JavaScript or TypeScript source file")
     .addOption(new Option("--provider <name>", "LLM provider").choices(PROVIDERS).default("openai"))
+    .addOption(new Option("--fast", "disable extra generation reasoning on gpt-5.4-mini or gpt-6-luna").conflicts("quality"))
+    .addOption(new Option("--quality", "use adaptive generation reasoning on gpt-6-luna (default) or gpt-5.4-mini").conflicts("fast"))
     .option("--model <model>", "model name (default: $ASSERTLOOM_MODEL or the provider default)")
     .option("--base-url <url>", "server URL for --provider openai-compatible (default: $ASSERTLOOM_BASE_URL)")
     .option("--out <path>", "where to write the tests (default: <file>.test.preview.<ext>, promoted to <file>.test.<ext> when all pass)")
@@ -197,7 +203,9 @@ async function runGenerate(
   const maxCost = Number(options.maxCost);
   if (!Number.isFinite(maxCost) || maxCost <= 0) throw new UserError("--max-cost must be a positive number of US dollars.");
   const source = await validateSourceFile(file);
-  const provider = createProvider(options.provider, { model: options.model, baseUrl: options.baseUrl });
+  const provider = createProvider(options.provider, {
+    mode: generationMode(options), model: options.model, baseUrl: options.baseUrl,
+  });
   if (metadata) Object.assign(metadata, rootMetadata({
     version,
     provider: provider.name,
@@ -236,6 +244,10 @@ async function runGenerate(
   console.log(
     `✓ Generated ${caseCount} test cases (${byCategory("normal")} normal, ${byCategory("edge")} edge, ${byCategory("error")} error)`,
   );
+  if (result.syntaxRetry) {
+    const { recovered, requested, status } = result.syntaxRetry;
+    console.log("  Syntax retry: " + recovered + "/" + requested + " recovered (" + status + ")");
+  }
   for (const r of result.rejected) console.log(`  ! rejected ${r.functionName} › "${r.name}": ${r.reason}`);
   console.log(`  Tokens: ${tokens(result.usage, result.model)} (${result.model})`);
 

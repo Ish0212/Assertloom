@@ -165,6 +165,11 @@ export function checkBody(
       if (global && (name === "eval" || name === "Function")) problem ??= `uses ${name}`;
       if (global && name === "process") {
         if (member === null) problem ??= "uses process directly";
+        else if (isMember(parent) && (
+          (path.parentPath.parent.type === "AssignmentExpression" && path.parentPath.parent.left === parent) ||
+          path.parentPath.parent.type === "UpdateExpression" ||
+          (path.parentPath.parent.type === "UnaryExpression" && path.parentPath.parent.operator === "delete")
+        )) problem ??= "modifies process." + member;
         else if (!SAFE_PROCESS_PROPERTIES.has(member ?? "") && !SAFE_PROCESS_METHODS.has(member ?? "")) {
           problem ??= called ? `calls process.${member ?? "[…]"}()` : `uses process.${member ?? "[…]"}`;
         }
@@ -192,7 +197,8 @@ export function checkBody(
   return { async: usesAwait };
 }
 
-export function validateGeneration(generation: Generation, bindings: Binding[], extension: SupportedExtension): ValidationResult {
+export function validateGeneration(generation: Generation, bindings: Binding[], extension: SupportedExtension,
+  onReject?: (test: GeneratedTestCase, rejection: RejectedCase) => void): ValidationResult {
   const byName = new Map(bindings.map((b) => [b.binding, b]));
   /** Class import names are real code too; tests must not mock or spy on them. */
   const targets = new Set([...byName.keys(), ...bindings.map((b) => b.classBinding).filter((b): b is string => !!b)]);
@@ -210,7 +216,11 @@ export function validateGeneration(generation: Generation, bindings: Binding[], 
     suites.set(binding.binding, target);
 
     for (const testCase of suite.cases) {
-      const reject = (reason: string) => rejected.push({ functionName: suite.functionName, name: testCase.name, reason });
+      const reject = (reason: string) => {
+        const rejection = { functionName: suite.functionName, name: testCase.name, reason };
+        rejected.push(rejection);
+        onReject?.(testCase, rejection);
+      };
       const name = testCase.name.trim();
 
       if (!name) {

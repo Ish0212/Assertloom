@@ -22,6 +22,7 @@ export interface FileReport {
   generated: number;
   accepted: number;
   rejected: number;
+  syntaxRetry?: GenerationResult["syntaxRetry"];
   sourceUnchanged?: boolean;
   review?: ReturnType<typeof reviewFailures>;
   initial?: RunSummary;
@@ -196,6 +197,7 @@ async function processFile(candidate: Candidate, report: FileReport, options: Ru
     }
     report.accepted = generation.suites.reduce((n, s) => n + s.cases.length, 0);
     report.rejected = generation.rejected.length;
+    report.syntaxRetry = generation.syntaxRetry;
     report.generated = report.accepted + report.rejected;
 
     await writeTestFile(previewPath, generation.content);

@@ -10,7 +10,7 @@
 
 ## Quick start
 
-Use Node.js 22 or newer. For the default provider, set `OPENAI_API_KEY` in your environment. Assertloom includes Jest.
+Use Node.js 22 or newer. Set `OPENAI_API_KEY` in your environment to use the default GPT-6 Luna model in quality mode. Assertloom includes Jest.
 
 ```bash
 npx assertloom@latest generate src/utils.ts
@@ -19,6 +19,12 @@ npx assertloom@latest generate src/utils.ts
 Assertloom mocks I/O dependencies and blocks network connections by default. If a generated test fails, Assertloom leaves it active in the preview and asks you to review it.
 
 > **Automatic repair can lock in buggy behavior.** A failing test shows that the implementation and the expectation disagree. Check the intended behavior before changing either one. [How to review failures](#repairing-failing-tests).
+
+## Branch selection and syntax recovery
+
+Assertloom extracts a short checklist from conditionals, switch cases and short-circuit expressions to help the model exercise alternate paths. It groups switch labels that share an outcome and highlights branches in directly called helpers. It flags source-only names, signed rounding, regular expression checks and URI transformations so the model can choose inputs and check expected values. The checklist is omitted when the source required secret redaction. These are generation hints. Use `--improve-coverage` for a separate pass based on measured Jest coverage.
+
+If a proposed test cannot be parsed, initial generation can make one extra model request under the same budget. It sends up to 24 malformed bodies with their parser diagnostics for correction. Valid tests keep their place, and all replacements must pass the same validation. Assertloom compares the syntax trees after removing type annotations and TypeScript casts. If it cannot verify that the executable code is unchanged, the case stays rejected for review. Failed calls count toward the budget when usage is available. If a failed call reports no usage, Assertloom reserves the full estimated request amount and allows subsequent requests only within the remaining budget. Look for `syntaxRetry` in the JSON report. This step runs before Jest, including during dry runs. It never sends failed Jest assertions for automatic repair. Use `--max-attempts` to opt into runtime repair separately.
 
 ## Generation options
 
@@ -135,13 +141,33 @@ npx assertloom generate examples/math.ts --model gpt-5.4  # pick a model
 
 From a source checkout, use `npm run dev -- generate ...` instead of `npx assertloom generate ...`.
 
-The default model is `gpt-5.4-mini`. Override it with `--model` or `ASSERTLOOM_MODEL`.
+### Choosing a generation mode
+
+Choose one mode for `generate` or `ci` with OpenAI `gpt-6-luna` (default model) or `gpt-5.4-mini`.
+
+| Flag | Generation behavior |
+| --- | --- |
+| `--fast` | Disables extra reasoning to prioritize latency and cost. |
+| `--quality` (default) | Uses medium reasoning for up to four targets and low effort for larger batches to leave room for test bodies. This can increase latency and billed output tokens. |
+
+```bash
+npx assertloom generate examples/math.ts --fast --dry-run
+npx assertloom generate examples/math.ts --quality
+npx assertloom generate examples/math.ts --model gpt-5.4-mini --quality
+npx assertloom ci --files examples/math.ts --fast
+```
+
+The `--fast` flag changes reasoning effort and leaves the API service tier unchanged. Both modes keep the same validation, spending limits, five-minute generation timeout and human review defaults. Automatic repair remains opt-in. Repair and syntax correction calls use provider defaults. Incremental caches are separate for each mode.
+
+For other models or providers, omit both flags. Override the model with `--model` or `ASSERTLOOM_MODEL`.
+
+### Providers
 
 Other providers are selected with `--provider`:
 
 | Provider | Key | Default model | Notes |
 | --- | --- | --- | --- |
-| `openai` (default) | `OPENAI_API_KEY` | `gpt-5.4-mini` | |
+| `openai` (default) | `OPENAI_API_KEY` | `gpt-6-luna` | |
 | `anthropic` | `ANTHROPIC_API_KEY` | `claude-haiku-5-5` | Uses structured JSON output |
 | `openai-compatible` | `ASSERTLOOM_API_KEY` (optional) | none; `--model` is required | Any server with the OpenAI Chat Completions API and JSON-schema output: Ollama, LM Studio, vLLM, OpenRouter. Set the URL with `--base-url` or `ASSERTLOOM_BASE_URL`. |
 
@@ -330,7 +356,7 @@ Assertloom also runs as a GitHub Action on pull requests. It generates and runs 
         with:
           node-version: 22
       - run: npm ci
-      - uses: Ish0212/Assertloom@v0.7.0
+      - uses: Ish0212/Assertloom@v0.9.0
         with:
           api-key: ${{ secrets.OPENAI_API_KEY }}
           max-cost: "0.50"
@@ -340,39 +366,54 @@ See [docs/github-action.md](docs/github-action.md) for the complete workflow (in
 
 ## Benchmark
 
+In the [v0.9.0 mode comparison](bench/history/0.9.0-modes.md), GPT-6 Luna quality passed 100 of 107 tests on the first run and averaged 92.6% branch coverage before repair. The estimated cost across nine packages was $0.0170. GPT-5.4 mini quality passed 89 of 92 tests on the first run and averaged 90.4% branch coverage at $0.3588. Each configuration ran once.
+
+Run the comparison from a source checkout with `OPENAI_API_KEY` set and `ASSERTLOOM_MODEL` unset. These commands make paid API calls. Each mode writes a separate report under `bench/results/gpt-6-luna/` for Luna and `bench/results/` for mini.
+
+```bash
+npm run bench -- --fast
+npm run bench -- --quality
+node bench/compare-modes.mjs
+
+npm run bench -- --model gpt-5.4-mini --fast
+npm run bench -- --model gpt-5.4-mini --quality
+node bench/compare-modes.mjs gpt-5.4-mini
+node bench/compare-modes.mjs --all
+```
+
 `npm run bench` downloads one file from each of nine independent open-source packages, pinned to exact versions (`bench/targets.ts`), and runs the full pipeline on each: generate, run, and repair. It records generation, execution, and repair success rates, runtime, model cost, and coverage. Results are written to `bench/results/latest.json` and `latest.md`, and the final test files to `bench/results/tests/`. It needs `OPENAI_API_KEY`; use `--only ms,cookie` for a subset and `--model` to compare models.
 
-In summary: Assertloom generated runnable test suites for all nine files, repaired all nine tests that failed on the first run, and reached 88.6% mean line coverage.
+In the v0.8.0 run, 68 of 78 accepted tests passed immediately. The benchmark explicitly enables automatic repair and all ten remaining cases passed after repair. Mean branch coverage rose from 80.5% to 84.9% versus v0.7.0, while the first-run pass rate fell from 93.9% to 87.2%. [Compare both runs](bench/history/0.7.0-to-0.8.0.md).
 
-Results from 2026-11-01 with `gpt-5.4-mini`, Node 24.11.1 on Windows, $0.50 limit per file:
+Results from 2027-01-01 with `gpt-5.4-mini`, Node 24.11.1 on Windows, $0.50 limit per file.
 
 | Target | Functions tested | Valid cases | First run | Final | Repair rounds | Lines | Branches | Time | Cost | Mocked |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `ms@2.1.3` index.js | 1/1 | 6/6 | 4/6 | 6/6 passing | 1 | 88.88% | 50.81% | 18.0s | $0.0056 | – |
-| `bytes@3.1.2` index.js | 3/3 | 15/15 | 12/15 | 15/15 passing | 2 | 97.64% | 90.9% | 16.5s | $0.0093 | – |
-| `escape-html@1.0.3` index.js | 1/1 | 5/5 | 5/5 | 5/5 passing | 0 | 100% | 100% | 6.1s | $0.0026 | – |
-| `content-type@1.0.5` index.js | 2/2 | 9/10 | 9/9 | 9/9 passing | 0 | 96.44% | 88.88% | 7.3s | $0.0053 | – |
-| `cookie@0.7.2` index.js | 2/2 | 10/10 | 10/10 | 10/10 passing | 0 | 92.83% | 78.57% | 7.9s | $0.0056 | – |
-| `camelcase@8.0.0` index.js | 1/1 | 6/6 | 5/6 | 6/6 passing | 1 | 98.18% | 91.48% | 29.9s | $0.0053 | – |
-| `slugify@1.6.6` slugify.js | 1/1 | 5/5 | 4/5 | 5/5 passing | 2 | 86.95% | 92% | 13.9s | $0.01 | – |
-| `semver@7.6.3` functions/inc.js | 1/1 | 5/6 | 4/5 | 5/5 passing | 1 | 100% | 75% | 10.8s | $0.0037 | – |
-| `dotenv@16.4.7` lib/main.js | 3/7 | 12/25 | 11/12 | 12/12 passing | 1 | 36.56% | 82.35% | 22.2s | $0.02 | fs, os, crypto |
+| `ms@2.1.3` index.js | 1/1 | 7/7 | 6/7 | 7/7 passing | 1 | 91.97% | 54.54% | 22.1s | $0.0062 | – |
+| `bytes@3.1.2` index.js | 3/3 | 14/14 | 12/14 | 14/14 passing | 2 | 98.23% | 93.47% | 34.2s | $0.01 | – |
+| `escape-html@1.0.3` index.js | 1/1 | 5/5 | 5/5 | 5/5 passing | 0 | 100% | 100% | 12.1s | $0.0023 | – |
+| `content-type@1.0.5` index.js | 2/2 | 11/11 | 10/11 | 11/11 passing | 1 | 98.22% | 95% | 23.8s | $0.0094 | – |
+| `cookie@0.7.2` index.js | 2/2 | 11/11 | 11/11 | 11/11 passing | 0 | 95.82% | 88% | 13.6s | $0.0078 | – |
+| `camelcase@8.0.0` index.js | 1/1 | 6/6 | 5/6 | 6/6 passing | 1 | 98.18% | 95.83% | 12.1s | $0.0059 | – |
+| `slugify@1.6.6` slugify.js | 1/1 | 6/6 | 4/6 | 6/6 passing | 1 | 85.5% | 87.5% | 16.7s | $0.0094 | – |
+| `semver@7.6.3` functions/inc.js | 1/1 | 5/6 | 4/5 | 5/5 passing | 1 | 100% | 75% | 18.7s | $0.0040 | – |
+| `dotenv@16.4.7` lib/main.js | 3/7 | 13/27 | 11/13 | 13/13 passing | 1 | 35.73% | 75% | 29.2s | $0.02 | fs, os, crypto |
 
 | Metric | Result |
 | --- | --- |
 | Test generation (files with valid tests) | 9/9 (100%) |
-| Test generation (cases passing validation) | 73/88 (83%) |
+| Test generation (cases passing validation) | 78/93 (83.9%) |
 | Execution (files whose tests ran) | 9/9 (100%) |
-| Execution (tests passing on first run) | 64/73 (87.7%) |
-| Repair (initially failing tests fixed) | 9/9 (100%) |
+| Execution (tests passing on first run) | 68/78 (87.2%) |
+| Repair (initially failing tests fixed) | 10/10 (100%) |
 | Repair (flagged as source bugs / set aside) | 0 / 0 |
-| Final (tests passing) | 73/73 (100%) |
+| Final (tests passing) | 78/78 (100%) |
 | Files with every test passing (none skipped) | 9/9 |
-| Line coverage, before → after (mean) | 0% → 88.6% |
-| Branch coverage after (mean) | 83.3% |
-| Runtime (total / median per file) | 132.6s / 13.9s |
-| Model cost (total / mean per file) | $0.07 / $0.0080 |
-| Tokens (in / out) | 45,040 / 8,485 |
+| Line coverage, before → after (mean) | 0% → 89.3% |
+| Branch coverage after (mean) | 84.9% |
+| Runtime (total / median per file) | 182.4s / 18.7s |
+| Model cost (total / mean per file) | $0.08 / $0.0086 |
+| Tokens (in / out) | 47,331 / 9,296 |
 
 How to read it:
 
@@ -380,11 +421,11 @@ How to read it:
 - Model output varies between runs. In six full runs during development, the final pass rate ranged from 82.7% to 100%, and mean line coverage from 88.6% to 95%. Rerun the benchmark rather than relying on one number.
 - Each target is one file, and none is large (the biggest is `dotenv/lib/main.js`, 360 lines). Nine files are enough to find failure patterns, not to estimate a precise success rate.
 
-Limitations found by the benchmark:
+### Where the suite still misses behavior
 
-- **Functions that call each other in the same file are hard to isolate.** In this run the model wrote 13 `dotenv` cases that spied on `parse` or `configDotenv` to test their callers. A spy can't intercept a call made inside the same file, so validation rejected all 13. Four of the seven functions ended up without tests, and line coverage for the file was 37%. The previous run, where the model tested those functions directly, reached 84%.
-- **Branch coverage trails line coverage** (83% vs. 89%). The model covers typical paths well but misses rarer branches, such as the unit aliases in `ms`.
-- Cases are sometimes rejected for syntax errors or for `require()` calls in the test body. They are dropped rather than retried, which lowers coverage for that file.
+- **Same-file calls.** The model attempted to spy on functions under test in 14 `dotenv` cases. Validation rejected these because spies cannot intercept internal calls. Only three of seven functions had tests, with 35.73% line coverage.
+- **Branch coverage.** The weakest result was `ms` at 54.54%. Coverage of typical inputs does not guarantee that every unit alias or fallback path was exercised.
+- **Syntax recovery.** No syntax errors occurred in this sample, so the one-time retry had no effect on these numbers. The validator also rejected one `require()` call in `semver`. Forbidden operations are never retried.
 
 ## Build and link locally
 

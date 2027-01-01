@@ -1,6 +1,7 @@
 import { REPAIR_WARNING } from "../repair/review.js";
 import { formatUsd } from "../ai/pricing.js";
 import { redactSecrets } from "../ai/redact.js";
+import type { GenerationMode } from "../ai/provider.js";
 import type { FileReport } from "./run.js";
 
 export const FAIL_ON = ["never", "errors", "tests"] as const;
@@ -16,6 +17,7 @@ export interface CiReport {
   head?: string;
   provider: string;
   model: string;
+  generationMode?: GenerationMode;
   limits: { maxFiles: number; maxCostUsd: number | null; maxTokens: number | null; maxAttempts: number; timeoutSeconds: number };
   budget: { exhausted: boolean; costKnown: boolean; spentUsd: number | null; tokens: { input: number; output: number } };
   totals: Totals;

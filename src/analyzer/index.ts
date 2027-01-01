@@ -8,8 +8,8 @@ import { collectImportUsage } from "./usage.js";
 export { ParseError, parseSource } from "./parser.js";
 
 /** Statically analyzes source code. Target code is parsed, never executed. */
-export function analyzeSource(code: string, source: Pick<SourceFile, "inputPath" | "extension" | "language">): FileAnalysis {
-  const ast = parseSource(code, source.extension);
+export function analyzeSource(code: string, source: Pick<SourceFile, "inputPath" | "extension" | "language">,
+  ast = parseSource(code, source.extension)): FileAnalysis {
   const scan = scanImports(ast);
   const { functions, classes } = extractFunctions(ast, code, scan);
 

@@ -54,28 +54,32 @@ export class AnthropicProvider implements LLMProvider {
     }
 
     const body = (await response.json().catch(() => ({}))) as MessagesResponse;
+    const usage = body.usage && {
+      inputTokens: body.usage.input_tokens ?? 0,
+      outputTokens: body.usage.output_tokens ?? 0,
+    };
     if (!response.ok) {
-      throw new ProviderError(`Anthropic request failed (${response.status}): ${body.error?.message ?? response.statusText}`);
+      throw new ProviderError(`Anthropic request failed (${response.status}): ${body.error?.message ?? response.statusText}`, usage);
     }
-    if (body.stop_reason === "max_tokens") throw new ProviderError("Anthropic response was cut off (max_tokens).");
-    if (body.stop_reason === "refusal") throw new ProviderError("Claude declined the request.");
+    if (body.stop_reason === "max_tokens") throw new ProviderError("Anthropic response was cut off (max_tokens).", usage);
+    if (body.stop_reason === "refusal") throw new ProviderError("Claude declined the request.", usage);
 
     const text = body.content?.find((block) => block.type === "text")?.text;
     let json: unknown;
     try {
       json = JSON.parse(text ?? "");
     } catch {
-      throw new ProviderError("Anthropic returned no structured output.");
+      throw new ProviderError("Anthropic returned no structured output.", usage);
     }
     const parsed = request.schema.safeParse(json);
     if (!parsed.success) {
-      throw new ProviderError(`Anthropic returned output that does not match the ${request.schemaName} schema: ${parsed.error.message}`);
+      throw new ProviderError(`Anthropic returned output that does not match the ${request.schemaName} schema: ${parsed.error.message}`, usage);
     }
 
     return {
       data: parsed.data,
       model: body.model ?? this.model,
-      usage: { inputTokens: body.usage?.input_tokens ?? 0, outputTokens: body.usage?.output_tokens ?? 0 },
+      usage: usage ?? { inputTokens: 0, outputTokens: 0 },
     };
   }
 }

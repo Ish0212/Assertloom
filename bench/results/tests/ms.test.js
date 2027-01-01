@@ -2,34 +2,49 @@
 const index = require("./index");
 
 describe("index", () => {
-  it("formats zero milliseconds as short string", () => {
-    expect(index(0)).toBe('0ms');
-    expect(index(0, {})).toBe('0ms');
+  it("formats milliseconds as a short string for small numbers", () => {
+    expect.hasAssertions();
+    expect(index(42)).toBe('42ms');
+    expect(index(999)).toBe('999ms');
   });
 
-  it("formats positive and negative numbers in short form", () => {
+  it("formats larger numbers using short units with rounding", () => {
+    expect.hasAssertions();
     expect(index(1500)).toBe('2s');
-    expect(index(-1500)).toBe('-1s');
+    expect(index(90 * 1000)).toBe('2m');
+    expect(index(36 * 60 * 60 * 1000)).toBe('2d');
   });
 
-  it("formats long form with pluralization rules", () => {
-    expect(index(60000, { long: true })).toBe('1 minute');
-    expect(index(90000, { long: true })).toBe('2 minutes');
-    expect(index(-3600000, { long: true })).toBe('-1 hour');
+  it("formats numbers using long form when options.long is true", () => {
+    expect.hasAssertions();
+    expect(index(1000, { long: true })).toBe('1 second');
+    expect(index(2 * 1000, { long: true })).toBe('2 seconds');
+    expect(index(90 * 60 * 1000, { long: true })).toBe('2 hours');
   });
 
-  it("parses string values with units and default milliseconds", () => {
-    expect(index('2 hours')).toBe(7200000);
-    expect(index('1.5m')).toBe(90000);
-    expect(index('42')).toBe(42);
+  it("treats an explicit false long option as short formatting", () => {
+    expect.hasAssertions();
+    expect(index(1000, { long: false })).toBe('1s');
+    expect(index(2 * 24 * 60 * 60 * 1000, { long: false })).toBe('2d');
   });
 
-  it("returns undefined for unparsable or overlong strings", () => {
-    expect(index('not a duration')).toBeUndefined();
-    expect(index('a'.repeat(101))).toBeUndefined();
+  it("parses valid duration strings into milliseconds", () => {
+    expect.hasAssertions();
+    expect(index('1s')).toBe(1000);
+    expect(index('2 minutes')).toBe(2 * 60 * 1000);
+    expect(index('1.5h')).toBe(1.5 * 60 * 60 * 1000);
   });
 
-  it("throws for invalid non-string non-number inputs", () => {
+  it("returns undefined for invalid or overlong strings", () => {
+    expect.hasAssertions();
+    expect(() => index('')).toThrow('val is not a non-empty string or a valid number. val=""');
+    expect(index('abc')).toBeUndefined();
+    expect(index('1 lightyear')).toBeUndefined();
+    expect(index('x'.repeat(101))).toBeUndefined();
+  });
+
+  it("throws for non-string non-number values", () => {
+    expect.hasAssertions();
     expect(() => index(null)).toThrow('val is not a non-empty string or a valid number. val=null');
     expect(() => index(undefined)).toThrow('val is not a non-empty string or a valid number. val=undefined');
     expect(() => index(NaN)).toThrow('val is not a non-empty string or a valid number. val=null');

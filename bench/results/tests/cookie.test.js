@@ -3,52 +3,93 @@ const { parse, serialize } = require("./index");
 
 describe("parse", () => {
   it("throws when str is not a string", () => {
+    expect.hasAssertions();
     expect(() => parse(123)).toThrow(TypeError);
     expect(() => parse(123)).toThrow('argument str must be a string');
   });
 
   it("returns empty object for short cookie strings", () => {
+    expect.hasAssertions();
     expect(parse('')).toEqual({});
     expect(parse('a')).toEqual({});
+    expect(parse('=')).toEqual({});
   });
 
-  it("parses multiple cookies and trims surrounding whitespace", () => {
-    expect(parse('  foo = bar ; baz=qux	; zipped = value ')).toEqual({ foo: 'bar', baz: 'qux', zipped: 'value' });
+  it("parses simple cookies and trims surrounding whitespace", () => {
+    expect.hasAssertions();
+    expect(parse('foo=bar')).toEqual({ foo: 'bar' });
+    expect(parse('  foo =  bar  ;   baz =qux\t')).toEqual({ foo: 'bar', baz: 'qux' });
   });
 
-  it("keeps the first value for duplicate cookie names", () => {
-    expect(parse('a=1; a=2; a=3')).toEqual({ a: '1' });
+  it("keeps first value for duplicate keys and backtracks past earlier semicolons", () => {
+    expect.hasAssertions();
+    expect(parse('a=1; a=2; b=3')).toEqual({ a: '1', b: '3' });
+    expect(parse('foo=bar; baz=qux; foo=second')).toEqual({ foo: 'bar', baz: 'qux' });
   });
 
-  it("preserves undecodable values when decode throws", () => {
-    const dec = jest.fn(() => { throw new URIError('bad'); });
-    expect(parse('x=%E0%A4%A', { decode: dec })).toEqual({ x: '%E0%A4%A' });
-    expect(dec).toHaveBeenCalledTimes(1);
+  it("uses custom decode and falls back when decoding fails", () => {
+    expect.hasAssertions();
+    const decode = jest.fn((value) => {
+      if (value === 'bad%20value') throw new Error('nope');
+      return value.replace(/%20/g, ' ');
+    });
+    expect(parse('good=hello%20world; bad=bad%20value', { decode })).toEqual({ good: 'hello world', bad: 'bad%20value' });
+    expect(decode).toHaveBeenCalledWith('hello%20world');
+    expect(decode).toHaveBeenCalledWith('bad%20value');
+  });
+
+  it("decodes quoted values and preserves empty values", () => {
+    expect.hasAssertions();
+    expect(parse('quoted="hello%20world"; empty=')).toEqual({ quoted: 'hello world', empty: '' });
+    expect(parse('spaces=%20%20; tab=\t')).toEqual({ spaces: '  ', tab: '' });
   });
 });
 
 describe("serialize", () => {
-  it("serializes a simple cookie pair", () => {
+  it("serializes a basic cookie with defaults", () => {
+    expect.hasAssertions();
     expect(serialize('foo', 'bar')).toBe('foo=bar');
+    expect(serialize('hello', 'world')).toBe('hello=world');
   });
 
-  it("appends standard options in the expected order", () => {
-    const expires = new Date('2020-01-01T00:00:00.000Z');
-    expect(serialize('foo', 'bar', { maxAge: 2.9, domain: 'example.com', path: '/x', expires, httpOnly: true, secure: true, partitioned: true, priority: 'High', sameSite: 'Lax' })).toBe('foo=bar; Max-Age=2; Domain=example.com; Path=/x; Expires=' + expires.toUTCString() + '; HttpOnly; Secure; Partitioned; Priority=High; SameSite=Lax');
+  it("serializes options in order with booleans, dates, priority and sameSite", () => {
+    expect.hasAssertions();
+    const expires = new Date(Date.UTC(2020, 0, 2, 3, 4, 5));
+    expect(serialize('foo', 'bar', {
+      maxAge: 10.9,
+      domain: 'example.com',
+      path: '/app',
+      expires,
+      httpOnly: true,
+      secure: true,
+      partitioned: true,
+      priority: 'High',
+      sameSite: 'Lax'
+    })).toBe('foo=bar; Max-Age=10; Domain=example.com; Path=/app; Expires=' + expires.toUTCString() + '; HttpOnly; Secure; Partitioned; Priority=High; SameSite=Lax');
   });
 
-  it("accepts upper-case priority and boolean sameSite strict", () => {
-    expect(serialize('foo', 'bar', { priority: 'LOW', sameSite: true })).toBe('foo=bar; Priority=Low; SameSite=Strict');
+  it("accepts a custom encoder and validates the encoded value", () => {
+    expect.hasAssertions();
+    const encode = jest.fn((value) => 'ok%20' + value);
+    expect(serialize('name', 'value', { encode })).toBe('name=ok%20value');
+    expect(encode).toHaveBeenCalledWith('value');
   });
 
-  it("throws for invalid name value and option encode", () => {
-    expect(() => serialize('bad name', 'bar')).toThrow('argument name is invalid');
-    expect(() => serialize('ok', 'bar', { encode: 'nope' })).toThrow('option encode is invalid');
+  it("throws for invalid name, encoder and encoded value", () => {
+    expect.hasAssertions();
+    expect(() => serialize('bad name', 'value')).toThrow('argument name is invalid');
+    expect(() => serialize('ok', 'value', { encode: 'nope' })).toThrow('option encode is invalid');
+    const encode = jest.fn(() => 'bad value');
+    expect(() => serialize('ok', 'value', { encode })).toThrow('argument val is invalid');
   });
 
-  it("throws for invalid option values", () => {
-    expect(() => serialize('ok', 'bar', { maxAge: Infinity })).toThrow('option maxAge is invalid');
-    expect(() => serialize('ok', 'bar', { domain: '-bad-.com' })).toThrow('option domain is invalid');
-    expect(() => serialize('ok', 'bar', { path: 'bad\npath' })).toThrow('option path is invalid');
+  it("throws for invalid maxAge domain path expires priority and sameSite options", () => {
+    expect.hasAssertions();
+    expect(() => serialize('ok', 'value', { maxAge: Infinity })).toThrow('option maxAge is invalid');
+    expect(() => serialize('ok', 'value', { domain: 'bad domain' })).toThrow('option domain is invalid');
+    expect(() => serialize('ok', 'value', { path: '/bad;path' })).toThrow('option path is invalid');
+    expect(() => serialize('ok', 'value', { expires: new Date('invalid') })).toThrow('option expires is invalid');
+    expect(() => serialize('ok', 'value', { priority: 'urgent' })).toThrow('option priority is invalid');
+    expect(() => serialize('ok', 'value', { sameSite: 'maybe' })).toThrow('option sameSite is invalid');
   });
 });

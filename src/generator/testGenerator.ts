@@ -2,9 +2,9 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { GENERATION_SYSTEM_PROMPT, buildGenerationPrompt } from "../ai/prompts.js";
 import { formatUsd, promptTokens, type Budget } from "../ai/pricing.js";
-import type { LLMProvider, TokenUsage } from "../ai/provider.js";
+import { requestStructured, type LLMProvider, type TokenUsage } from "../ai/provider.js";
 import { redactSecrets } from "../ai/redact.js";
-import { analyzeSource } from "../analyzer/index.js";
+import { analyzeSource, parseSource } from "../analyzer/index.js";
 import { UserError } from "../errors.js";
 import type { FileAnalysis, SourceFile } from "../types/index.js";
 import {
@@ -15,6 +15,8 @@ import {
   traceSpan,
   updateSpanMetadata,
 } from "../tracing/index.js";
+import { branchHints } from "./branchHints.js";
+import { validateWithRetry, type SyntaxRetry } from "./syntaxRetry.js";
 import { existingTests, openCache } from "./incremental.js";
 import { planImports } from "./importPlan.js";
 import { planMocks, type MockPlan } from "./mocks.js";
@@ -28,7 +30,7 @@ export class GenerationError extends UserError {}
 export class BudgetExceededError extends GenerationError {}
 
 // Bump when the acceptance policy changes. Earlier caches may contain auto-repaired assertions.
-const CACHE_VERSION = "0.7.0";
+const CACHE_VERSION = "0.9.0";
 const MAX_SOURCE_CHARS = 60_000;
 const MAX_OUTPUT_TOKENS = 32_000;
 
@@ -44,8 +46,10 @@ export interface GenerationResult {
   promptSource: string;
   rejected: RejectedCase[];
   model: string;
+  generationMode?: LLMProvider["generationMode"];
   usage: TokenUsage;
   redactions: number;
+  syntaxRetry?: SyntaxRetry;
   reused?: string[];
   existingCount?: number;
   saveCache?: (suites: ValidatedSuite[]) => Promise<void>;
@@ -70,7 +74,8 @@ interface GenerationOptions {
 async function prepareGeneration(options: GenerationOptions, testPath: string) {
   const { source } = options;
   const code = await readFile(source.absolutePath, "utf8");
-  const analysis = analyzeSource(code, source);
+  const ast = parseSource(code, source.extension);
+  const analysis = analyzeSource(code, source, ast);
   const targets = analysis.functions.filter((fn) => fn.exported);
 
   if (targets.length === 0) throw new GenerationError(`No exported functions or class methods in ${analysis.file}.`);
@@ -91,14 +96,23 @@ async function prepareGeneration(options: GenerationOptions, testPath: string) {
   const redacted = redactSecrets(code);
   const existing = options.existing ? await existingTests(source) : undefined;
   const cache = options.incremental && !options.guidance ? await openCache(source, code, plan.bindings, [
-    CACHE_VERSION, GENERATION_SYSTEM_PROMPT, options.provider.name, options.provider.model, options.endpoint,
+    CACHE_VERSION, GENERATION_SYSTEM_PROMPT, options.provider.name, options.provider.model, options.endpoint, options.provider.generationMode,
     testPath, mocks.summary, mocks.setup, options.mock, options.keepReal, existing?.titles,
   ], options.cacheDir) : undefined;
-  const cached = (cache?.hits ?? []).filter(suite => {
-    const checked = validateGeneration({ suites: [suite] }, plan.bindings, source.extension);
-    return !checked.rejected.length && !suite.cases.some(c => existing?.duplicate(c.body));
-  });
-  const missing = plan.bindings.filter(b => !cached.some(s => s.functionName === b.binding));
+  // Validate cached bodies once against all targets. Regenerate the entire binding on any rejection.
+  const cached = new Map<string, ValidatedSuite>();
+  if (cache?.hits.length) {
+    const checked = validateGeneration({ suites: cache.hits }, plan.bindings, source.extension);
+    const invalid = new Set(checked.rejected.map(r => r.functionName));
+    for (const suite of checked.suites) {
+      const name = suite.binding.binding;
+      if (!invalid.has(name) && !suite.cases.some(c => existing?.duplicate(c.body))) cached.set(name, suite);
+    }
+  }
+  const missing = plan.bindings.filter(b => !cached.has(b.binding));
+  if (isTracingEnabled()) updateSpanMetadata(analysisMetadata({ analysis, mocks, redactions: redacted.redactions }));
+  if (!missing.length) return { analysis, plan, mocks, redacted, prompt: "", existing, cache, cached, missing };
+
   const basePrompt = buildGenerationPrompt({
     analysis,
     code: redacted.code,
@@ -107,8 +121,21 @@ async function prepareGeneration(options: GenerationOptions, testPath: string) {
     mockSummary: mocks.summary,
   });
 
-  if (isTracingEnabled()) updateSpanMetadata(analysisMetadata({ analysis, mocks, redactions: redacted.redactions }));
-  const prompt = [basePrompt, existing?.hint, options.guidance].filter(Boolean).join("\n");
+  // Never reintroduce hidden source fragments via AST offsets after redaction.
+  const branches = redacted.redactions ? "" : branchHints(ast, code, missing);
+  const delegation = mocks.real.some(m => m.source.startsWith("."))
+    ? "Local dependency implementations are unavailable. Do not guess their defaults, coercion or validation. " +
+      "Test argument shifting by comparing the short and explicit calls with equivalent arguments. " +
+      "Use a separate simple baseline case with an exact answer. For overloads check non-null and equality of the two calls, without assuming a particular hidden default. " +
+      "Do not repeat an uncertain expected value across cases or instantiate unlisted classes."
+    : "";
+  const breadth = missing.length > 1
+    ? "Return a suite for every listed target (" + missing.length + "). " +
+      (missing.length <= 32 ? "Include all of these in order: " + missing.map(b => b.binding).join(", ") + ". " : "") +
+      "Cover each with concise independent cases. For complex flows exercise early guards, then use real " +
+      "helper logic with mocked dependencies for success or fallback. Do not spend the whole response on the first targets."
+    : "";
+  const prompt = [basePrompt, branches, delegation, breadth, existing?.hint, options.guidance].filter(Boolean).join("\n");
   return { analysis, plan, mocks, redacted, prompt, existing, cache, cached, missing };
 }
 
@@ -136,27 +163,36 @@ async function generateTestsInner(options: GenerationOptions): Promise<Generatio
   }
 
   const response = missing.length ? await traceModelCall(provider, "generate", () =>
-    provider.generateStructured({
+    requestStructured(provider, budget, {
       system: GENERATION_SYSTEM_PROMPT,
       prompt,
       schema: GenerationSchema,
       schemaName: "assertloom_tests",
+      targetCount: missing.length,
       maxOutputTokens: MAX_OUTPUT_TOKENS,
     }),
   ) : { data: { suites: [] }, usage: { inputTokens: 0, outputTokens: 0 }, model: provider.model };
-  budget?.add(response.usage);
 
-  const fresh = response.data.suites.filter(s => !cached.some(c => c.functionName === s.functionName));
-  const { suites, rejected } = validateGeneration({ suites: [...cached, ...fresh] }, plan.bindings, source.extension);
+  const fresh = response.data.suites.filter(s => !cached.has(s.functionName));
+  const usage = { ...response.usage };
+  const { suites: generated, rejected, syntaxRetry } = await validateWithRetry(
+    { suites: fresh }, plan.bindings, source, provider, usage, budget, !options.guidance,
+  );
   if (existing) {
-    for (const suite of suites) {
+    for (const suite of generated) {
       suite.cases = suite.cases.filter(c => {
         if (!existing.duplicate(c.body)) return true;
         rejected.push({ functionName: suite.binding.binding, name: c.name, reason: "duplicates an existing test body" });
         return false;
       });
     }
-    for (let i = suites.length - 1; i >= 0; i--) if (!suites[i].cases.length) suites.splice(i, 1);
+    for (let i = generated.length - 1; i >= 0; i--) if (!generated[i].cases.length) generated.splice(i, 1);
+  }
+  let suites = generated;
+  if (cached.size) {
+    const byName = new Map(cached);
+    for (const suite of generated) byName.set(suite.binding.binding, suite);
+    suites = plan.bindings.flatMap(b => byName.get(b.binding) ?? []);
   }
   if (suites.length === 0) {
     throw new GenerationError(`The model returned no usable test cases (${rejected.length} rejected).`);
@@ -177,9 +213,11 @@ async function generateTestsInner(options: GenerationOptions): Promise<Generatio
     promptSource: redacted.code,
     rejected,
     model: response.model,
-    usage: response.usage,
+    generationMode: provider.generationMode,
+    usage,
+    syntaxRetry,
     redactions: redacted.redactions,
-    reused: cache ? cached.map(s => s.functionName) : undefined,
+    reused: cache ? [...cached.keys()] : undefined,
     existingCount: existing?.titles.length,
     saveCache: cache?.save,
   };

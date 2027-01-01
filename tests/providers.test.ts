@@ -1,8 +1,9 @@
 import http from "node:http";
 import type { AddressInfo } from "node:net";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { AnthropicProvider, createProvider, OpenAICompatibleProvider, ProviderError } from "../src/ai/index.js";
+import { DEFAULT_OPENAI_MODEL, OpenAIProvider } from "../src/ai/openai.js";
 import { estimateCost, priceFor } from "../src/ai/pricing.js";
 
 const Schema = z.object({ answer: z.string(), score: z.number() });
@@ -16,6 +17,58 @@ function fakeFetch(status: number, body: unknown) {
   }) as unknown as typeof fetch;
   return { calls, fetchImpl };
 }
+
+it("uses GPT-6 Luna quality by default and honors model and mode overrides", () => {
+  vi.stubEnv("OPENAI_API_KEY", "test-key");
+  vi.stubEnv("ASSERTLOOM_MODEL", undefined);
+  try {
+    expect(createProvider("openai")).toMatchObject({ model: "gpt-6-luna", generationMode: "quality" });
+    expect(createProvider("openai", { mode: "fast" })).toMatchObject({ model: "gpt-6-luna", generationMode: "fast" });
+    vi.stubEnv("ASSERTLOOM_MODEL", "gpt-5.4-mini");
+    expect(createProvider("openai")).toMatchObject({ model: "gpt-5.4-mini", generationMode: "quality" });
+    expect(createProvider("openai", { model: "gpt-6-luna" }).model).toBe("gpt-6-luna");
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
+
+it("scales reasoning by mode and target count only for supported OpenAI generation requests", async () => {
+  const { calls, fetchImpl } = fakeFetch(400, { error: { message: "test response" } });
+  vi.stubGlobal("fetch", fetchImpl);
+  try {
+    for (const [model, schemaName, targetCount, mode] of [
+      [DEFAULT_OPENAI_MODEL, "assertloom_tests", 1, "fast"],
+      [DEFAULT_OPENAI_MODEL, "assertloom_tests", 7, "fast"],
+      [DEFAULT_OPENAI_MODEL, "assertloom_tests", 2, "quality"],
+      [DEFAULT_OPENAI_MODEL, "assertloom_tests", 4],
+      [DEFAULT_OPENAI_MODEL, "assertloom_tests", 5],
+      [DEFAULT_OPENAI_MODEL, "assertloom_repairs"],
+      [DEFAULT_OPENAI_MODEL, "assertloom_syntax_fixes"],
+      ["other-model", "assertloom_tests"],
+      ["gpt-5.4-mini", "assertloom_tests", 1, "fast"],
+      ["gpt-5.4-mini", "assertloom_tests", 2, "quality"],
+      ["gpt-5.4-mini", "assertloom_tests", 5],
+      ["gpt-5.4-mini", "assertloom_repairs", 1, "fast"],
+    ] as const) {
+      const provider = new OpenAIProvider(model, "test-key", mode);
+      await expect(provider.generateStructured({ ...request, schemaName, targetCount })).rejects.toThrow(ProviderError);
+    }
+    const bodies = calls.map(c => JSON.parse(c.init.body as string));
+    expect(bodies.map(b => b.reasoning)).toEqual([
+      { effort: "none" }, { effort: "none" }, { effort: "medium" },
+      { effort: "medium" }, { effort: "low" }, undefined, undefined, undefined,
+      { effort: "none" }, { effort: "medium" }, { effort: "low" }, undefined,
+    ]);
+    expect(bodies.every(b => b.max_output_tokens === request.maxOutputTokens)).toBe(true);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it("rejects explicit modes for providers and models without mode support", () => {
+  expect(() => createProvider("anthropic", { mode: "fast" })).toThrow(/require --provider openai/);
+  expect(() => createProvider("openai", { model: "other-model", mode: "quality" })).toThrow(/gpt-5.4-mini/);
+});
 
 describe("AnthropicProvider", () => {
   it("requests schema-constrained JSON and returns the parsed result with usage", async () => {

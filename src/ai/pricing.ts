@@ -92,8 +92,19 @@ export class Budget {
     return this.priced ? formatUsd(this.maxUsd) : `${this.maxTokens.toLocaleString("en-US")} tokens (no known price for ${this.model})`;
   }
 
+  // Keep uncertain charges separate from actual usage in reports.
+  private readonly held: TokenUsage = { inputTokens: 0, outputTokens: 0 };
+
+  reserve(worstCase: TokenUsage): void {
+    this.held.inputTokens += worstCase.inputTokens;
+    this.held.outputTokens += worstCase.outputTokens;
+  }
+
   allows(worstCase: TokenUsage): boolean {
-    const projected = { inputTokens: this.usage.inputTokens + worstCase.inputTokens, outputTokens: this.usage.outputTokens + worstCase.outputTokens };
+    const projected = {
+      inputTokens: this.usage.inputTokens + this.held.inputTokens + worstCase.inputTokens,
+      outputTokens: this.usage.outputTokens + this.held.outputTokens + worstCase.outputTokens,
+    };
     const cost = estimateCost(this.model, projected);
     if (cost === undefined) return projected.inputTokens + projected.outputTokens <= this.maxTokens;
     return cost <= this.maxUsd;

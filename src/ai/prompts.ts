@@ -5,6 +5,10 @@ import type { FileAnalysis, FunctionInfo } from "../types/index.js";
 const BODY_RULES = `- Call target functions only through the binding names listed. They are already imported; Assertloom writes the imports, describe blocks, and it() wrappers.
 - For a class method listed as \`Class.method\`, create an instance with \`new Class(...)\` (using the constructor signature given) and call the method on that instance; call static methods directly on the class (\`Class.method(...)\`). Never mock or spy on the class itself.
 - Do not write import or require statements, describe/it/test wrappers, or jest.mock calls.
+- Only listed test bindings are in scope. Source imports and private constructors are unavailable unless explicitly listed. Never use jest.spyOn or mock same-file functions. Use real inputs and listed dependency mocks.
+- Trace each input from the public entry point. Check guards before helper calls, especially empty versus malformed input. Verify rounding and option overloads before computing expected values. Keep assertions specific.
+- Follow transformations before asserting errors. Trace normalization, escaping, encoding and defaults before checking which inputs can reach a throw. Keep independent error paths in separate tests.
+- In JavaScript files use plain JavaScript, including mocks. Never use TypeScript casts, non-null assertions or type annotations. Escape newlines and quotes in string literals.
 - Assert the behavior of the source as written. Work out expected values by reading the code; never guess. If you cannot be sure of an exact value, assert something you can verify (type, length, ordering, a relationship between outputs).
 - Tests must be deterministic: no real network or file system access, real timers, Date.now(), or Math.random().
 - Dependencies listed under "Mocks" are already mocked by Assertloom and reset before every test, so every jest.fn() returns undefined until the test configures it. In each test, set up exactly what the code path needs with mockResolvedValue, mockRejectedValue, mockReturnValue, mockReturnValueOnce, or mockImplementation. In TypeScript, wrap mocks with jest.mocked(...) and cast fake values with \`as any\` when they are partial.
@@ -25,7 +29,7 @@ Rules:
 ${BODY_RULES}
 - Cover each function with normal cases (typical input) and edge cases (empty values, zero, negative numbers, boundaries, unicode where relevant). Add error cases when the source throws or rejects, using toThrow / rejects.toThrow and matching the message when the source shows it.
 - For functions that use mocked dependencies, also cover failure paths: make the dependency reject or return an error result, then assert what the source does (rejects with its own message, rethrows, or falls back to a default).
-- Write 3 to 6 cases per function or method. Each case should check one behavior with a few focused expect() calls.
+- Write 3 to 6 cases per function or method, up to 10 for branch-heavy functions. Before returning a case, trace its inputs and expected result independently. Choose clear boundary inputs and check both sides of comparisons, including equality. Never combine empty and malformed inputs unless they pass the same guards. Cover distinct option combinations, alternate argument forms, and early returns. Each case should check one behavior with a few focused expect() calls.
 - For a class, cover the constructor (valid and edge-case arguments, and the initial state it creates) and each method, including how methods change the instance's state across calls.`;
 
 export const REPAIR_SYSTEM_PROMPT = `You are Assertloom, a tool that repairs failing Jest tests it generated. You cannot change the source code; only the tests.
@@ -35,7 +39,7 @@ For each failing test you are given, return exactly one repair with one of these
 - skip: the test's expectation matches what the function clearly intends (its name, documentation, or error messages), but the source does something else. This is likely a bug in the source; do not rewrite the test to match buggy behavior. Explain the suspected bug in the reason.
 - remove: the test cannot be made deterministic or tests something outside the function.
 
-Prefer fix. Use the failure message: "Expected"/"Received" lines show what the code actually returned.
+For a demonstrable test error, recheck every assertion in its body, since the first failure can hide later errors. Never change an expectation solely to match observed output. Use the failure message: "Expected"/"Received" lines show what the code actually returned.
 
 Body rules for fix:
 ${BODY_RULES}`;
@@ -46,6 +50,15 @@ export interface GenerationPromptInput {
   bindings: Binding[];
   testFileName: string;
   mockSummary?: string;
+}
+
+function processGuidance(code: string): string {
+  if (!/\bprocess\s*\.\s*(cwd|env)\b/.test(code)) return "";
+  return "Keep process methods intact across tests. Never replace process.cwd or process.env. " +
+    "Use path.resolve with the real cwd when available, and pass explicit paths and fresh environment objects through options. " +
+    "Avoid global state. Use finally to restore any changed environment keys. For multi-step flows, configure every dependency reached, " +
+    "including helpers' dependencies. Prefer simple deterministic success, fallback and early validation paths. " +
+    "Never assign to source internals or invent module namespace objects.\n";
 }
 
 function mocksSection(mockSummary: string | undefined): string {
@@ -92,7 +105,7 @@ Test file: \`${testFileName}\` (${language}, Jest globals available)
 
 Target functions (use these binding names exactly):
 ${targets}
-${mocksSection(mockSummary)}
+${mocksSection(mockSummary)}${processGuidance(code)}
 Source of \`${analysis.file}\`:
 \`\`\`${language}
 ${code}
@@ -138,7 +151,7 @@ ${t.body}
   return `Repair attempt ${input.attempt}: ${input.targets.length} generated test${input.targets.length === 1 ? "" : "s"} in the tests for \`${input.analysis.file}\` failed.
 
 ${failures}
-${mocksSection(input.mockSummary)}
+${mocksSection(input.mockSummary)}${processGuidance(input.code)}
 Source of \`${input.analysis.file}\` (read-only):
 \`\`\`${language}
 ${input.code}

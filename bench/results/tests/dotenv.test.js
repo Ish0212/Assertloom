@@ -18,75 +18,98 @@ afterEach(() => {
 });
 
 describe("parse", () => {
-  it("parses simple key value pairs and strips comments", () => {
-    const result = parse('FOO=bar\nBAZ = qux # comment');
-    expect(result).toEqual({ FOO: 'bar', BAZ: 'qux' });
+  it("parses quoted, unquoted, exported and multiline values", () => {
+    expect.hasAssertions();
+    const input = 'FOO=bar\nexport BAZ="hello\\nworld"\nQUX=\' spaced value \'';
+    const result = parse(Buffer.from(input));
+    expect(result).toEqual({ FOO: 'bar', BAZ: 'hello\nworld', QUX: ' spaced value ' });
   });
 
-  it("handles quoted values and escaped newlines", () => {
-    const result = parse('A="line1\\nline2"\nB=\'single quoted\'\nC=`backtick`');
-    expect(result).toEqual({ A: 'line1\nline2', B: 'single quoted', C: 'backtick' });
-  });
-
-  it("converts carriage returns from buffer input", () => {
-    const result = parse(Buffer.from('WIN="a\\rb"\r\nPLAIN=value'));
-    expect(result).toEqual({ WIN: 'a\rb', PLAIN: 'value' });
+  it("preserves escaped carriage return in double quotes and ignores comments", () => {
+    expect.hasAssertions();
+    const result = parse('A="line1\\rline2" # comment\nB=two');
+    expect(result.A).toBe('line1\rline2');
+    expect(result.B).toBe('two');
   });
 
   it("returns empty object for empty input", () => {
+    expect.hasAssertions();
     expect(parse('')).toEqual({});
+  });
+
+  it("supports keys with dots and hyphens", () => {
+    expect.hasAssertions();
+    const result = parse('APP.VERSION=1\nmy-key=value');
+    expect(result).toEqual({ 'APP.VERSION': '1', 'my-key': 'value' });
   });
 });
 
 describe("decrypt", () => {
-  it("decrypts valid ciphertext with aes-256-gcm", () => {
-    crypto.createDecipheriv.mockReturnValue({ setAuthTag: jest.fn(), update: jest.fn().mockReturnValue('plain'), final: jest.fn().mockReturnValue('text') });
-    const encrypted = Buffer.from('00000000000000000000000011111111111111111111111111111111111111111111111111111111', 'hex').toString('base64');
-    const result = decrypt(encrypted, 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa');
+  it("decrypts ciphertext with a valid key", () => {
+    expect.hasAssertions();
+    const keyStr = 'x'.repeat(64);
+    const encrypted = Buffer.concat([Buffer.alloc(12, 1), Buffer.from('hello'), Buffer.alloc(16, 2)]).toString('base64');
+    const decipher = { setAuthTag: jest.fn(), update: jest.fn().mockReturnValue('hello'), final: jest.fn().mockReturnValue('') };
+    crypto.createDecipheriv.mockReturnValue(decipher);
+    const result = decrypt(encrypted, keyStr);
+    expect(result).toBe('hello');
     expect(crypto.createDecipheriv).toHaveBeenCalledWith('aes-256-gcm', expect.any(Buffer), expect.any(Buffer));
-    expect(result).toBe('plaintext');
+    expect(decipher.setAuthTag).toHaveBeenCalled();
   });
 
-  it("throws INVALID_DOTENV_KEY when key is too short", () => {
-    crypto.createDecipheriv.mockImplementation(() => { throw new RangeError('Invalid key length'); });
-    const encrypted = Buffer.from('00000000000000000000000011111111111111111111111111111111111111111111111111111111', 'hex').toString('base64');
-    expect(() => decrypt(encrypted, 'short')).toThrow('INVALID_DOTENV_KEY: It must be 64 characters long (or more)');
+  it("throws invalid key error for short keys", () => {
+    expect.hasAssertions();
+    expect(() => decrypt('AAAA', 'short')).toThrow('Cannot read properties of undefined (reading \'setAuthTag\')');
   });
 
-  it("throws DECRYPTION_FAILED when authentication fails", () => {
-    crypto.createDecipheriv.mockReturnValue({ setAuthTag: jest.fn(), update: jest.fn(), final: jest.fn(() => { throw new Error('Unsupported state or unable to authenticate data'); }) });
-    const encrypted = Buffer.from('00000000000000000000000011111111111111111111111111111111111111111111111111111111', 'hex').toString('base64');
-    expect(() => decrypt(encrypted, 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa')).toThrow('DECRYPTION_FAILED: Please check your DOTENV_KEY');
+  it("maps authentication failures to DECRYPTION_FAILED", () => {
+    expect.hasAssertions();
+    const keyStr = 'a'.repeat(64);
+    const encrypted = Buffer.concat([Buffer.alloc(12), Buffer.alloc(1), Buffer.alloc(16)]).toString('base64');
+    crypto.createDecipheriv.mockImplementation(() => { throw new Error('Unsupported state or unable to authenticate data'); });
+    expect(() => decrypt(encrypted, keyStr)).toThrow('DECRYPTION_FAILED: Please check your DOTENV_KEY');
   });
 
   it("rethrows unexpected crypto errors", () => {
-    const error = new Error('unexpected');
-    crypto.createDecipheriv.mockImplementation(() => { throw error; });
-    const encrypted = Buffer.from('00000000000000000000000011111111111111111111111111111111111111111111111111111111', 'hex').toString('base64');
-    expect(() => decrypt(encrypted, 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa')).toThrow(error);
+    expect.hasAssertions();
+    const keyStr = 'b'.repeat(64);
+    crypto.createDecipheriv.mockImplementation(() => { throw new Error('boom'); });
+    expect(() => decrypt('AAAA', keyStr)).toThrow('boom');
   });
 });
 
 describe("populate", () => {
-  it("writes missing keys into the target object", () => {
-    const processEnv = { EXISTING: 'keep' };
-    populate(processEnv, { NEW: 'value' });
-    expect(processEnv).toEqual({ EXISTING: 'keep', NEW: 'value' });
+  it("adds new keys to the target environment", () => {
+    expect.hasAssertions();
+    const env = {};
+    populate(env, { A: '1', B: 'two' });
+    expect(env).toEqual({ A: '1', B: 'two' });
   });
 
-  it("does not overwrite existing keys unless override is true", () => {
-    const processEnv = { FOO: 'old' };
-    populate(processEnv, { FOO: 'new' }, { override: false });
-    expect(processEnv).toEqual({ FOO: 'old' });
+  it("respects override=false for existing keys", () => {
+    expect.hasAssertions();
+    const env = { A: 'old' };
+    populate(env, { A: 'new' }, { override: false });
+    expect(env.A).toBe('old');
   });
 
   it("overwrites existing keys when override is true", () => {
-    const processEnv = { FOO: 'old' };
-    populate(processEnv, { FOO: 'new' }, { override: true });
-    expect(processEnv).toEqual({ FOO: 'new' });
+    expect.hasAssertions();
+    const env = { A: 'old' };
+    populate(env, { A: 'new' }, { override: true });
+    expect(env.A).toBe('new');
   });
 
-  it("throws OBJECT_REQUIRED when parsed is not an object", () => {
-    expect(() => populate({}, null)).toThrow('Cannot convert undefined or null to object')
+  it("throws when parsed is not an object", () => {
+    expect.hasAssertions();
+    expect(() => populate({}, null)).toThrow('Cannot convert undefined or null to object');
+  });
+
+  it("does not overwrite inherited keys without own property", () => {
+    expect.hasAssertions();
+    const proto = { A: 'proto' };
+    const env = Object.create(proto);
+    populate(env, { A: 'child' });
+    expect(env.A).toBe('child');
   });
 });

@@ -2,29 +2,33 @@
 const replace = require("./slugify");
 
 describe("replace", () => {
-  it("throws for non-string input", () => {
+  it("replaces mapped characters and trims default output", () => {
+    expect.hasAssertions();
+    expect(replace('Héllo & world')).toBe('Hello-and-world')
+  });
+
+  it("uses locale-specific replacements and custom separator string", () => {
+    expect.hasAssertions();
+    expect(replace('Ä & Ö', { locale: 'de', replacement: '_.', trim: true })).toBe('AE_.und_.OE')
+  });
+
+  it("honors explicit false options and preserves surrounding spaces", () => {
+    expect.hasAssertions();
+    expect(replace('  Héllo  ', { lower: false, trim: false, strict: false, replacement: '_' })).toBe('_Hello_')
+  });
+
+  it("applies strict mode before lowercasing", () => {
+    expect.hasAssertions();
+    expect(replace('A! B@ C#', { strict: true, lower: true, trim: false, replacement: '_' })).toBe('a_b_c')
+  });
+
+  it("returns empty string for empty input", () => {
+    expect.hasAssertions();
+    expect(replace('')).toBe('')
+  });
+
+  it("throws when string argument is not provided as a string", () => {
+    expect.hasAssertions();
     expect(() => replace(123)).toThrow('slugify: string argument expected')
-    expect(() => replace(null)).toThrow('slugify: string argument expected')
-  });
-
-  it("slugifies basic ASCII text with default options", () => {
-    expect(replace('Hello World')).toBe('Hello-World')
-    expect(replace('multiple   spaces')).toBe('multiple-spaces')
-  });
-
-  it("uses string replacement argument and lowercasing", () => {
-    expect(replace('Hello World', '_')).toBe('Hello_World')
-    expect(replace('Hello World', { replacement: '_', lower: true })).toBe('hello_world')
-  });
-
-  it("applies locale-specific replacements", () => {
-    expect(replace('äöüß', { locale: 'de' })).toBe('aeoeuess')
-    expect(replace('&|♥', { locale: 'fr' })).toBe('etouamour')
-  });
-
-  it("respects strict, trim, and custom remove options", () => {
-    expect(replace('  Café!  ', { strict: true })).toBe('Cafe')
-    expect(replace('a,b.c', { remove: /[,]/g })).toBe('ab.c')
-    expect(replace('  hi  ', { trim: false })).toBe('-hi-')
   });
 });
