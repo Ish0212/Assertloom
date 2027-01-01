@@ -33,6 +33,7 @@ interface TargetResult {
   testedFunctions: number;
   generated: number;
   accepted: number;
+  syntaxRetry?: GenerationResult["syntaxRetry"];
   /** Why generated cases failed validation, with counts. */
   rejected: Record<string, number>;
   mocked: string[];
@@ -103,6 +104,7 @@ async function benchmark(target: Target, providerName: string, options: Provider
       testedFunctions: generation.suites.length,
       generated: accepted + generation.rejected.length,
       accepted,
+      syntaxRetry: generation.syntaxRetry,
       mocked: [...generation.mocks.mocked.map((m) => m.source), ...generation.mocks.globals.map((g) => `global ${g}`)],
     });
     for (const { reason } of generation.rejected) result.rejected[reason] = (result.rejected[reason] ?? 0) + 1;

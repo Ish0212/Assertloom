@@ -2,34 +2,43 @@
 import camelCase from "./index";
 
 describe("camelCase", () => {
-  it("throws on non-string non-array input", () => {
-    expect(() => camelCase(42)).toThrow(TypeError);
-    expect(() => camelCase(42)).toThrow('Expected the input to be `string | string[]`');
+  it("throws for non-string and non-array input", () => {
+    expect.hasAssertions();
+    expect(() => camelCase(123)).toThrow(TypeError);
+    expect(() => camelCase(123)).toThrow('Expected the input to be `string | string[]`');
   });
 
   it("returns empty string for whitespace-only input", () => {
+    expect.hasAssertions();
     expect(camelCase('   ')).toBe('');
     expect(camelCase('\n\t ')).toBe('');
   });
 
-  it("handles array input by trimming filtering and joining", () => {
-    expect(camelCase(['  foo  ', '', 'BAR', ' baz '])).toBe('fooBarBaz');
-    expect(camelCase(['', '   ', 'x'])).toBe('x');
-  });
-
-  it("converts separators and preserves pascal case option", () => {
-    expect(camelCase('foo-bar_baz qux')).toBe('fooBarBazQux');
-    expect(camelCase('foo-bar_baz qux', {pascalCase: true})).toBe('FooBarBazQux');
-  });
-
-  it("handles single character inputs and separator-only inputs", () => {
+  it("handles single-character input with separators and casing options", () => {
+    expect.hasAssertions();
+    expect(camelCase('-', { pascalCase: false })).toBe('');
     expect(camelCase('a')).toBe('a');
-    expect(camelCase('A')).toBe('a');
-    expect(camelCase('-', {pascalCase: true})).toBe('');
+    expect(camelCase('a', { pascalCase: true })).toBe('A');
   });
 
-  it("preserves consecutive uppercase letters when requested", () => {
-    expect(camelCase('XMLHttpRequest', {preserveConsecutiveUppercase: true})).toBe('XMLHttpRequest');
-    expect(camelCase('fooBARBaz', {preserveConsecutiveUppercase: true})).toBe('fooBARBaz');
+  it("camelCases plain strings with default lowercase behavior", () => {
+    expect.hasAssertions();
+    expect(camelCase('foo-bar')).toBe('fooBar');
+    expect(camelCase('foo_bar baz')).toBe('fooBarBaz');
+  });
+
+  it("preserves or strips consecutive uppercase letters based on options", () => {
+    expect.hasAssertions();
+    expect(camelCase('FOOBar')).toBe('fooBar');
+    expect(camelCase('FOOBar', { preserveConsecutiveUppercase: true })).toBe('FOOBar');
+    expect(camelCase('fooBARBaz', { preserveConsecutiveUppercase: true })).toBe('fooBARBaz');
+  });
+
+  it("supports array input and locale-specific casing", () => {
+    expect.hasAssertions();
+    expect(camelCase(['  foo  ', 'BAR', '', 'baz'])).toBe('fooBarBaz');
+    expect(camelCase(['', '  '])).toBe('');
+    expect(camelCase('i', { pascalCase: true, locale: 'tr' })).toBe('İ');
+    expect(camelCase('I', { locale: false })).toBe('i');
   });
 });

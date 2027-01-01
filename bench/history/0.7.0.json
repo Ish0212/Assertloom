@@ -1,0 +1,521 @@
+{
+  "meta": {
+    "Date": "2027-01-01",
+    "Assertloom": "0.7.0",
+    "Model": "gpt-5.4-mini (openai)",
+    "Prices": "standard API rates checked 2026-10-31",
+    "Node": "v24.11.1",
+    "OS": "win32 x64",
+    "Spending limit": "$0.5 per file",
+    "Coverage before": "0% for every file (published npm packages ship without their tests)"
+  },
+  "totals": {
+    "files": 9,
+    "generation": {
+      "filesWithTests": 9,
+      "fileRate": 100,
+      "generatedCases": 86,
+      "acceptedCases": 66,
+      "caseRate": 76.7
+    },
+    "execution": {
+      "filesThatRan": 9,
+      "fileRate": 100,
+      "firstRunPassed": 62,
+      "firstRunTotal": 66,
+      "firstRunPassRate": 93.9
+    },
+    "repair": {
+      "initiallyFailing": 4,
+      "repaired": 3,
+      "rate": 75,
+      "flaggedAsSourceBugs": 0,
+      "gaveUp": 1,
+      "filesNeedingRepair": 4
+    },
+    "final": {
+      "passed": 65,
+      "total": 66,
+      "passRate": 98.5,
+      "filesAllPassing": 8
+    },
+    "coverage": {
+      "before": 0,
+      "meanLines": 87.6,
+      "meanBranches": 80.5
+    },
+    "runtime": {
+      "totalSeconds": 148.1,
+      "medianSecondsPerFile": 14
+    },
+    "cost": {
+      "totalUsd": 0.0683,
+      "meanUsdPerFile": 0.0076,
+      "tokens": {
+        "input": 41483,
+        "output": 8255
+      }
+    }
+  },
+  "results": [
+    {
+      "package": "ms@2.1.3",
+      "file": "index.js",
+      "why": "CommonJS, string parsing with many branches",
+      "exportedFunctions": 1,
+      "testedFunctions": 1,
+      "generated": 5,
+      "accepted": 5,
+      "rejected": {},
+      "mocked": [],
+      "repairAttempts": 1,
+      "flaggedAsSourceBugs": 0,
+      "gaveUp": 0,
+      "durationMs": {
+        "generation": 3300,
+        "firstRun": 6634,
+        "repair": 4433,
+        "total": 17811
+      },
+      "tokens": {
+        "input": 4088,
+        "output": 552
+      },
+      "costUsd": 0.00555,
+      "initial": {
+        "status": "failed",
+        "passed": 4,
+        "failed": 1,
+        "skipped": 0,
+        "coverage": {
+          "lines": 88.27,
+          "statements": 88.27,
+          "functions": 100,
+          "branches": 48.38
+        }
+      },
+      "final": {
+        "status": "passed",
+        "passed": 5,
+        "failed": 0,
+        "skipped": 0,
+        "coverage": {
+          "lines": 89.5,
+          "statements": 89.5,
+          "functions": 100,
+          "branches": 50.79
+        }
+      },
+      "stopReason": "all-passing"
+    },
+    {
+      "package": "bytes@3.1.2",
+      "file": "index.js",
+      "why": "CommonJS, formatting and parsing with options",
+      "exportedFunctions": 3,
+      "testedFunctions": 3,
+      "generated": 14,
+      "accepted": 14,
+      "rejected": {},
+      "mocked": [],
+      "repairAttempts": 0,
+      "flaggedAsSourceBugs": 0,
+      "gaveUp": 0,
+      "durationMs": {
+        "generation": 3663,
+        "firstRun": 2183,
+        "repair": 0,
+        "total": 6930
+      },
+      "tokens": {
+        "input": 2056,
+        "output": 634
+      },
+      "costUsd": 0.004395,
+      "initial": {
+        "status": "passed",
+        "passed": 14,
+        "failed": 0,
+        "skipped": 0,
+        "coverage": {
+          "lines": 98.23,
+          "statements": 98.23,
+          "functions": 100,
+          "branches": 91.11
+        }
+      },
+      "final": {
+        "status": "passed",
+        "passed": 14,
+        "failed": 0,
+        "skipped": 0,
+        "coverage": {
+          "lines": 98.23,
+          "statements": 98.23,
+          "functions": 100,
+          "branches": 91.11
+        }
+      },
+      "stopReason": "all-passing"
+    },
+    {
+      "package": "escape-html@1.0.3",
+      "file": "index.js",
+      "why": "CommonJS, single function with a fast path",
+      "exportedFunctions": 1,
+      "testedFunctions": 1,
+      "generated": 5,
+      "accepted": 5,
+      "rejected": {},
+      "mocked": [],
+      "repairAttempts": 0,
+      "flaggedAsSourceBugs": 0,
+      "gaveUp": 0,
+      "durationMs": {
+        "generation": 2376,
+        "firstRun": 1979,
+        "repair": 0,
+        "total": 5738
+      },
+      "tokens": {
+        "input": 1352,
+        "output": 283
+      },
+      "costUsd": 0.0022875,
+      "initial": {
+        "status": "passed",
+        "passed": 5,
+        "failed": 0,
+        "skipped": 0,
+        "coverage": {
+          "lines": 98.71,
+          "statements": 98.71,
+          "functions": 100,
+          "branches": 93.75
+        }
+      },
+      "final": {
+        "status": "passed",
+        "passed": 5,
+        "failed": 0,
+        "skipped": 0,
+        "coverage": {
+          "lines": 98.71,
+          "statements": 98.71,
+          "functions": 100,
+          "branches": 93.75
+        }
+      },
+      "stopReason": "all-passing"
+    },
+    {
+      "package": "content-type@1.0.5",
+      "file": "index.js",
+      "why": "CommonJS, parser that throws TypeErrors",
+      "exportedFunctions": 2,
+      "testedFunctions": 2,
+      "generated": 10,
+      "accepted": 10,
+      "rejected": {},
+      "mocked": [],
+      "repairAttempts": 0,
+      "flaggedAsSourceBugs": 0,
+      "gaveUp": 0,
+      "durationMs": {
+        "generation": 4093,
+        "firstRun": 6168,
+        "repair": 0,
+        "total": 12547
+      },
+      "tokens": {
+        "input": 2499,
+        "output": 819
+      },
+      "costUsd": 0.00555975,
+      "initial": {
+        "status": "passed",
+        "passed": 10,
+        "failed": 0,
+        "skipped": 0,
+        "coverage": {
+          "lines": 97.33,
+          "statements": 97.33,
+          "functions": 100,
+          "branches": 92.1
+        }
+      },
+      "final": {
+        "status": "passed",
+        "passed": 10,
+        "failed": 0,
+        "skipped": 0,
+        "coverage": {
+          "lines": 97.33,
+          "statements": 97.33,
+          "functions": 100,
+          "branches": 92.1
+        }
+      },
+      "stopReason": "all-passing"
+    },
+    {
+      "package": "cookie@0.7.2",
+      "file": "index.js",
+      "why": "CommonJS, parse/serialize with validation errors",
+      "exportedFunctions": 2,
+      "testedFunctions": 2,
+      "generated": 11,
+      "accepted": 11,
+      "rejected": {},
+      "mocked": [],
+      "repairAttempts": 3,
+      "flaggedAsSourceBugs": 0,
+      "gaveUp": 1,
+      "durationMs": {
+        "generation": 3990,
+        "firstRun": 5812,
+        "repair": 27632,
+        "total": 40313
+      },
+      "tokens": {
+        "input": 13940,
+        "output": 1337
+      },
+      "costUsd": 0.0164715,
+      "initial": {
+        "status": "failed",
+        "passed": 10,
+        "failed": 1,
+        "skipped": 0,
+        "coverage": {
+          "lines": 90.44,
+          "statements": 90.44,
+          "functions": 100,
+          "branches": 73.61
+        }
+      },
+      "final": {
+        "status": "passed",
+        "passed": 10,
+        "failed": 0,
+        "skipped": 1,
+        "coverage": {
+          "lines": 89.85,
+          "statements": 89.85,
+          "functions": 100,
+          "branches": 71.42
+        }
+      },
+      "stopReason": "max-attempts"
+    },
+    {
+      "package": "camelcase@8.0.0",
+      "file": "index.js",
+      "why": "native ESM package (type: module)",
+      "exportedFunctions": 1,
+      "testedFunctions": 1,
+      "generated": 6,
+      "accepted": 6,
+      "rejected": {},
+      "mocked": [],
+      "repairAttempts": 0,
+      "flaggedAsSourceBugs": 0,
+      "gaveUp": 0,
+      "durationMs": {
+        "generation": 2950,
+        "firstRun": 3755,
+        "repair": 0,
+        "total": 9258
+      },
+      "tokens": {
+        "input": 1965,
+        "output": 424
+      },
+      "costUsd": 0.00338175,
+      "initial": {
+        "status": "passed",
+        "passed": 6,
+        "failed": 0,
+        "skipped": 0,
+        "coverage": {
+          "lines": 98.18,
+          "statements": 98.18,
+          "functions": 100,
+          "branches": 93.75
+        }
+      },
+      "final": {
+        "status": "passed",
+        "passed": 6,
+        "failed": 0,
+        "skipped": 0,
+        "coverage": {
+          "lines": 98.18,
+          "statements": 98.18,
+          "functions": 100,
+          "branches": 93.75
+        }
+      },
+      "stopReason": "all-passing"
+    },
+    {
+      "package": "slugify@1.6.6",
+      "file": "slugify.js",
+      "why": "UMD wrapper instead of plain exports",
+      "exportedFunctions": 1,
+      "testedFunctions": 1,
+      "generated": 5,
+      "accepted": 5,
+      "rejected": {},
+      "mocked": [],
+      "repairAttempts": 1,
+      "flaggedAsSourceBugs": 0,
+      "gaveUp": 0,
+      "durationMs": {
+        "generation": 2162,
+        "firstRun": 4462,
+        "repair": 6201,
+        "total": 13975
+      },
+      "tokens": {
+        "input": 9380,
+        "output": 349
+      },
+      "costUsd": 0.0086055,
+      "initial": {
+        "status": "failed",
+        "passed": 4,
+        "failed": 1,
+        "skipped": 0,
+        "coverage": {
+          "lines": 85.5,
+          "statements": 85.5,
+          "functions": 50,
+          "branches": 81.81
+        }
+      },
+      "final": {
+        "status": "passed",
+        "passed": 5,
+        "failed": 0,
+        "skipped": 0,
+        "coverage": {
+          "lines": 85.5,
+          "statements": 85.5,
+          "functions": 50,
+          "branches": 81.81
+        }
+      },
+      "stopReason": "all-passing"
+    },
+    {
+      "package": "semver@7.6.3",
+      "file": "functions/inc.js",
+      "why": "imports local modules from the same package",
+      "exportedFunctions": 1,
+      "testedFunctions": 1,
+      "generated": 5,
+      "accepted": 4,
+      "rejected": {
+        "uses require(\"../classes/semver\")": 1
+      },
+      "mocked": [],
+      "repairAttempts": 1,
+      "flaggedAsSourceBugs": 0,
+      "gaveUp": 0,
+      "durationMs": {
+        "generation": 1991,
+        "firstRun": 6466,
+        "repair": 7390,
+        "total": 17948
+      },
+      "tokens": {
+        "input": 2348,
+        "output": 404
+      },
+      "costUsd": 0.003579,
+      "initial": {
+        "status": "failed",
+        "passed": 3,
+        "failed": 1,
+        "skipped": 0,
+        "coverage": {
+          "lines": 100,
+          "statements": 100,
+          "functions": 100,
+          "branches": 75
+        }
+      },
+      "final": {
+        "status": "passed",
+        "passed": 4,
+        "failed": 0,
+        "skipped": 0,
+        "coverage": {
+          "lines": 100,
+          "statements": 100,
+          "functions": 100,
+          "branches": 75
+        }
+      },
+      "stopReason": "all-passing"
+    },
+    {
+      "package": "dotenv@16.4.7",
+      "file": "lib/main.js",
+      "why": "file system, os, and crypto side effects to mock",
+      "exportedFunctions": 7,
+      "testedFunctions": 2,
+      "generated": 25,
+      "accepted": 6,
+      "rejected": {
+        "syntax error: Unexpected token, expected \",\"": 15,
+        "syntax error: Missing semicolon.": 4
+      },
+      "mocked": [
+        "fs",
+        "os",
+        "crypto"
+      ],
+      "repairAttempts": 0,
+      "flaggedAsSourceBugs": 0,
+      "gaveUp": 0,
+      "durationMs": {
+        "generation": 14024,
+        "firstRun": 6264,
+        "repair": 0,
+        "total": 23554
+      },
+      "tokens": {
+        "input": 3855,
+        "output": 3453
+      },
+      "costUsd": 0.01842975,
+      "initial": {
+        "status": "passed",
+        "passed": 6,
+        "failed": 0,
+        "skipped": 0,
+        "coverage": {
+          "lines": 30.74,
+          "statements": 30.74,
+          "functions": 14.28,
+          "branches": 75
+        }
+      },
+      "final": {
+        "status": "passed",
+        "passed": 6,
+        "failed": 0,
+        "skipped": 0,
+        "coverage": {
+          "lines": 30.74,
+          "statements": 30.74,
+          "functions": 14.28,
+          "branches": 75
+        }
+      },
+      "stopReason": "all-passing"
+    }
+  ]
+}

@@ -1,0 +1,102 @@
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, expect, it } from "vitest";
+import { Budget } from "../src/ai/pricing.js";
+import { ProviderError } from "../src/ai/provider.js";
+import { validateSourceFile } from "../src/cli/validateFile.js";
+import { generateTests } from "../src/generator/index.js";
+import { runJest } from "../src/runner/index.js";
+import { FakeProvider } from "./helpers/fakeProvider.js";
+
+let dir: string;
+beforeEach(async () => { dir = await mkdtemp(path.join(os.tmpdir(), "assertloom-syntax-")); });
+afterEach(async () => { await rm(dir, { recursive: true, force: true }); });
+
+async function fixture(code = "export function f(x) { return x; }") {
+  const file = path.join(dir, "input.js");
+  await writeFile(file, code);
+  return validateSourceFile(file);
+}
+
+const batch = (...bodies: string[]) => ({ suites: [{ functionName: "f",
+  cases: bodies.map((body, i) => ({ name: "case " + i, body, category: "edge" })),
+}] });
+const good = "expect(f(1)).toBe(1);";
+const broken = "expect(f(2 as any)).toBe(2);";
+const fixed = "expect(f(2)).toBe(2);";
+
+it("retries only parser failures once, rechecks corrections and accounts for both calls", async () => {
+  const provider = new FakeProvider(req => req.schemaName === "assertloom_tests"
+    ? batch(good, broken, "expect(f(3)).toBe(;", "expect(true).toBe(true);")
+    : { fixes: [{ id: 0, body: fixed }, { id: 1, body: "process.exit(0); " + good },
+      { id: 0, body: good }, { id: 77, body: good }] });
+  const budget = new Budget(provider.model, 1);
+  const result = await generateTests({ source: await fixture(), provider, budget });
+  expect(provider.requests).toHaveLength(2);
+  expect(provider.requests[1].prompt).toContain("syntax error");
+  expect(provider.requests[1].prompt).not.toContain(good);
+  expect(provider.requests[1].prompt).not.toContain("expect(true)");
+  expect(result.syntaxRetry).toEqual({ status: "completed", requested: 2, recovered: 1 });
+  expect(result.suites[0].cases.map(c => c.body)).toEqual([good, fixed]);
+  expect(result.rejected).toHaveLength(2);
+  expect(result.usage).toEqual({ inputTokens: 200, outputTokens: 100 });
+  expect(budget.usage).toEqual(result.usage);
+});
+
+it("can recover a completely invalid batch without a Jest repair", async () => {
+  const provider = new FakeProvider(req => req.schemaName === "assertloom_tests" ? batch(broken) : { fixes: [{ id: 0, body: fixed }] });
+  const result = await generateTests({ source: await fixture(), provider });
+  expect(result.suites[0].cases[0].body).toBe(fixed);
+  expect(result.rejected).toHaveLength(0);
+});
+
+it("keeps valid tests if the optional call fails", async () => {
+  const provider = new FakeProvider(req => {
+    if (req.schemaName !== "assertloom_tests") throw new ProviderError("unavailable");
+    return batch(good, broken);
+  });
+  const result = await generateTests({ source: await fixture(), provider });
+  expect(result.syntaxRetry?.status).toBe("provider-error");
+  expect(result.suites[0].cases.map(c => c.body)).toEqual([good]);
+});
+
+it("checks the shared budget before retrying", async () => {
+  const provider = new FakeProvider(batch(good, broken));
+  const budget = new Budget(provider.model, 1);
+  const allows = budget.allows.bind(budget);
+  budget.allows = usage => !budget.usage.inputTokens && allows(usage);
+  const result = await generateTests({ source: await fixture(), provider, budget });
+  expect(provider.requests).toHaveLength(1);
+  expect(result.syntaxRetry?.status).toBe("budget");
+});
+
+it("does not leak source secrets through the branch checklist", async () => {
+  const source = await fixture('export function f(x) { if (x === "sk-1234567890123456789012345") return 1; return x; }');
+  const provider = new FakeProvider(batch(good));
+  await generateTests({ source, provider });
+  expect(provider.requests[0].prompt).not.toContain("sk-1234567890123456789012345");
+});
+
+it("identifies branch options and distinguishes encoded input from validation of raw input", async () => {
+  const source = await fixture([
+    "export function f(x, options = {}) {",
+    "  const encode = options.encode || encodeURIComponent;",
+    "  const value = encode(x);",
+    "  if (value.includes('\\n')) throw new Error('invalid value');",
+    "  return options.lower ? value.toLowerCase() : value;",
+    "}",
+  ].join("\n"));
+  const provider = new FakeProvider(batch(
+    "expect(f('a\\n')).toBe('a%0A');",
+    "expect(() => f('a\\n', { encode: x => x })).toThrow('invalid value');",
+    "expect(f('A', { lower: true })).toBe('a');",
+  ));
+  const generated = await generateTests({ source, provider });
+  expect(provider.requests[0].prompt).toContain("L5 options.lower");
+  expect(provider.requests[0].prompt).toContain("L2 options.encode");
+  expect(provider.requests[0].prompt).toContain("newline to %0A");
+  await writeFile(generated.testPath, generated.content);
+  const run = await runJest({ sourcePath: source.absolutePath, testPath: generated.testPath });
+  expect(run).toMatchObject({ status: "passed", passed: 3 });
+}, 90000);

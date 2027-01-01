@@ -2,6 +2,14 @@
 
 All notable changes to Assertloom are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## 0.8.0 - Unreleased
+
+### Changed
+
+- Give the generator a bounded checklist of conditions from the source and guidance on encoding, normalization, and validation order.
+- Retry up to 24 syntax-invalid cases in a single budgeted request before Jest runs. Keep valid cases first, validate corrections again, and report retry counts in CLI, CI and benchmark JSON.
+- Keep executed failures active for human review by default.
+
 ## 0.7.0 - 2026-12-31
 
 ### Changed

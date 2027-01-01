@@ -2,28 +2,34 @@
 const inc = require("./inc");
 
 describe("inc", () => {
-  it("increments a version string with release and identifier", () => {
+  it("increments a plain version with default options", () => {
+    expect.hasAssertions();
     const result = inc('1.2.3', 'patch');
     expect(result).toBe('1.2.4');
   });
 
-  it("supports string options argument by shifting identifier parameters", () => {
+  it("treats string options as identifier and identifierBase", () => {
+    expect.hasAssertions();
     const result = inc('1.2.3', 'prerelease', 'beta', 2);
     expect(result).toBe('1.2.4-beta.1');
   });
 
+  it("preserves custom options object when incrementing", () => {
+    expect.hasAssertions();
+    const options = { loose: true };
+    const result = inc('1.2.3', 'patch', options);
+    expect(result).toBe('1.2.4');
+  });
+
   it("returns null for an invalid version input", () => {
+    expect.hasAssertions();
     const result = inc('not-a-version', 'patch');
     expect(result).toBeNull();
   });
 
   it("returns null when release is invalid", () => {
+    expect.hasAssertions();
     const result = inc('1.2.3', 'not-a-release');
     expect(result).toBeNull();
-  });
-
-  it("increments a version string with prerelease base zero identifier", () => {
-    const result = inc('1.2.3', 'prerelease', undefined, 'beta', 0);
-    expect(result).toBe('1.2.4-beta.0');
   });
 });

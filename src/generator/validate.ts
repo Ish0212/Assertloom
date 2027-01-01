@@ -192,7 +192,8 @@ export function checkBody(
   return { async: usesAwait };
 }
 
-export function validateGeneration(generation: Generation, bindings: Binding[], extension: SupportedExtension): ValidationResult {
+export function validateGeneration(generation: Generation, bindings: Binding[], extension: SupportedExtension,
+  onReject?: (test: GeneratedTestCase, rejection: RejectedCase) => void): ValidationResult {
   const byName = new Map(bindings.map((b) => [b.binding, b]));
   /** Class import names are real code too; tests must not mock or spy on them. */
   const targets = new Set([...byName.keys(), ...bindings.map((b) => b.classBinding).filter((b): b is string => !!b)]);
@@ -210,7 +211,11 @@ export function validateGeneration(generation: Generation, bindings: Binding[], 
     suites.set(binding.binding, target);
 
     for (const testCase of suite.cases) {
-      const reject = (reason: string) => rejected.push({ functionName: suite.functionName, name: testCase.name, reason });
+      const reject = (reason: string) => {
+        const rejection = { functionName: suite.functionName, name: testCase.name, reason };
+        rejected.push(rejection);
+        onReject?.(testCase, rejection);
+      };
       const name = testCase.name.trim();
 
       if (!name) {

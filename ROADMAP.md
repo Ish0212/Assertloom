@@ -15,12 +15,12 @@ Assertloom was built in eight milestones. All eight are done; what comes next is
 9. **Coverage-guided generation.** Target missed statements and branches, then measure the candidate suite.
 10. **Mutation testing.** Check bounded operator mutations and verify new tests against survivors.
 11. **Incremental generation.** Reuse validated suites and consider existing handwritten tests.
+12. **Syntax recovery and branch selection.** Retry malformed cases once and use source conditions to guide test generation.
 
 ## Next
 
 Ordered roughly by impact on the benchmark:
 
-- **Retry rejected cases.** Cases rejected by validation (syntax errors, forbidden calls) are dropped today. Sending them back once with the reason should recover most of them.
 - **UMD and factory exports.** Recognize `module.exports = factory()` and UMD wrappers such as `slugify`'s.
 - **Directory mode.** `assertloom generate src/` to process many files with one spending limit and a summary.
 - **More providers.** Anthropic, Google, and local models through the existing provider interface.

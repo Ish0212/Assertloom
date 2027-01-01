@@ -1,7 +1,7 @@
 {
   "meta": {
-    "Date": "2026-11-01",
-    "Assertloom": "0.1.0",
+    "Date": "2027-01-01",
+    "Assertloom": "0.8.0",
     "Model": "gpt-5.4-mini (openai)",
     "Prices": "standard API rates checked 2026-10-31",
     "Node": "v24.11.1",
@@ -14,46 +14,46 @@
     "generation": {
       "filesWithTests": 9,
       "fileRate": 100,
-      "generatedCases": 88,
-      "acceptedCases": 73,
-      "caseRate": 83
+      "generatedCases": 93,
+      "acceptedCases": 78,
+      "caseRate": 83.9
     },
     "execution": {
       "filesThatRan": 9,
       "fileRate": 100,
-      "firstRunPassed": 64,
-      "firstRunTotal": 73,
-      "firstRunPassRate": 87.7
+      "firstRunPassed": 68,
+      "firstRunTotal": 78,
+      "firstRunPassRate": 87.2
     },
     "repair": {
-      "initiallyFailing": 9,
-      "repaired": 9,
+      "initiallyFailing": 10,
+      "repaired": 10,
       "rate": 100,
       "flaggedAsSourceBugs": 0,
       "gaveUp": 0,
-      "filesNeedingRepair": 6
+      "filesNeedingRepair": 7
     },
     "final": {
-      "passed": 73,
-      "total": 73,
+      "passed": 78,
+      "total": 78,
       "passRate": 100,
       "filesAllPassing": 9
     },
     "coverage": {
       "before": 0,
-      "meanLines": 88.6,
-      "meanBranches": 83.3
+      "meanLines": 89.3,
+      "meanBranches": 84.9
     },
     "runtime": {
-      "totalSeconds": 132.6,
-      "medianSecondsPerFile": 13.9
+      "totalSeconds": 182.4,
+      "medianSecondsPerFile": 18.7
     },
     "cost": {
-      "totalUsd": 0.072,
-      "meanUsdPerFile": 0.008,
+      "totalUsd": 0.0773,
+      "meanUsdPerFile": 0.0086,
       "tokens": {
-        "input": 45040,
-        "output": 8485
+        "input": 47331,
+        "output": 9296
       }
     }
   },
@@ -64,46 +64,46 @@
       "why": "CommonJS, string parsing with many branches",
       "exportedFunctions": 1,
       "testedFunctions": 1,
-      "generated": 6,
-      "accepted": 6,
+      "generated": 7,
+      "accepted": 7,
       "rejected": {},
       "mocked": [],
       "repairAttempts": 1,
       "flaggedAsSourceBugs": 0,
       "gaveUp": 0,
       "durationMs": {
-        "generation": 2751,
-        "firstRun": 6120,
-        "repair": 6895,
-        "total": 18046
+        "generation": 3166,
+        "firstRun": 6980,
+        "repair": 8380,
+        "total": 22086
       },
       "tokens": {
-        "input": 4027,
-        "output": 576
+        "input": 4287,
+        "output": 659
       },
-      "costUsd": 0.00561225,
+      "costUsd": 0.00618075,
       "initial": {
         "status": "failed",
-        "passed": 4,
-        "failed": 2,
+        "passed": 6,
+        "failed": 1,
         "skipped": 0,
         "coverage": {
-          "lines": 86.41,
-          "statements": 86.41,
+          "lines": 89.5,
+          "statements": 89.5,
           "functions": 100,
-          "branches": 45.76
+          "branches": 50
         }
       },
       "final": {
         "status": "passed",
-        "passed": 6,
+        "passed": 7,
         "failed": 0,
         "skipped": 0,
         "coverage": {
-          "lines": 88.88,
-          "statements": 88.88,
+          "lines": 91.97,
+          "statements": 91.97,
           "functions": 100,
-          "branches": 50.81
+          "branches": 54.54
         }
       },
       "stopReason": "all-passing"
@@ -114,28 +114,28 @@
       "why": "CommonJS, formatting and parsing with options",
       "exportedFunctions": 3,
       "testedFunctions": 3,
-      "generated": 15,
-      "accepted": 15,
+      "generated": 14,
+      "accepted": 14,
       "rejected": {},
       "mocked": [],
       "repairAttempts": 2,
       "flaggedAsSourceBugs": 0,
       "gaveUp": 0,
       "durationMs": {
-        "generation": 3221,
-        "firstRun": 3621,
-        "repair": 8182,
-        "total": 16518
+        "generation": 4293,
+        "firstRun": 7836,
+        "repair": 18680,
+        "total": 34164
       },
       "tokens": {
-        "input": 6365,
-        "output": 1010
+        "input": 7146,
+        "output": 1396
       },
-      "costUsd": 0.00931875,
+      "costUsd": 0.0116415,
       "initial": {
         "status": "failed",
         "passed": 12,
-        "failed": 3,
+        "failed": 2,
         "skipped": 0,
         "coverage": {
           "lines": 97.64,
@@ -146,14 +146,14 @@
       },
       "final": {
         "status": "passed",
-        "passed": 15,
+        "passed": 14,
         "failed": 0,
         "skipped": 0,
         "coverage": {
-          "lines": 97.64,
-          "statements": 97.64,
+          "lines": 98.23,
+          "statements": 98.23,
           "functions": 100,
-          "branches": 90.9
+          "branches": 93.47
         }
       },
       "stopReason": "all-passing"
@@ -172,16 +172,16 @@
       "flaggedAsSourceBugs": 0,
       "gaveUp": 0,
       "durationMs": {
-        "generation": 2179,
-        "firstRun": 2482,
+        "generation": 1860,
+        "firstRun": 6988,
         "repair": 0,
-        "total": 6098
+        "total": 12065
       },
       "tokens": {
-        "input": 1257,
-        "output": 366
+        "input": 1519,
+        "output": 248
       },
-      "costUsd": 0.00258975,
+      "costUsd": 0.00225525,
       "initial": {
         "status": "passed",
         "passed": 5,
@@ -214,48 +214,46 @@
       "why": "CommonJS, parser that throws TypeErrors",
       "exportedFunctions": 2,
       "testedFunctions": 2,
-      "generated": 10,
-      "accepted": 9,
-      "rejected": {
-        "syntax error: Unexpected token, expected \",\"": 1
-      },
+      "generated": 11,
+      "accepted": 11,
+      "rejected": {},
       "mocked": [],
-      "repairAttempts": 0,
+      "repairAttempts": 1,
       "flaggedAsSourceBugs": 0,
       "gaveUp": 0,
       "durationMs": {
-        "generation": 3194,
-        "firstRun": 2739,
-        "repair": 0,
-        "total": 7325
+        "generation": 4909,
+        "firstRun": 7257,
+        "repair": 8142,
+        "total": 23761
       },
       "tokens": {
-        "input": 2404,
-        "output": 779
+        "input": 5503,
+        "output": 1170
       },
-      "costUsd": 0.0053085,
+      "costUsd": 0.00939225,
       "initial": {
-        "status": "passed",
-        "passed": 9,
-        "failed": 0,
+        "status": "failed",
+        "passed": 10,
+        "failed": 1,
         "skipped": 0,
         "coverage": {
-          "lines": 96.44,
-          "statements": 96.44,
+          "lines": 97.33,
+          "statements": 97.33,
           "functions": 100,
-          "branches": 88.88
+          "branches": 92.3
         }
       },
       "final": {
         "status": "passed",
-        "passed": 9,
+        "passed": 11,
         "failed": 0,
         "skipped": 0,
         "coverage": {
-          "lines": 96.44,
-          "statements": 96.44,
+          "lines": 98.22,
+          "statements": 98.22,
           "functions": 100,
-          "branches": 88.88
+          "branches": 95
         }
       },
       "stopReason": "all-passing"
@@ -266,46 +264,46 @@
       "why": "CommonJS, parse/serialize with validation errors",
       "exportedFunctions": 2,
       "testedFunctions": 2,
-      "generated": 10,
-      "accepted": 10,
+      "generated": 11,
+      "accepted": 11,
       "rejected": {},
       "mocked": [],
       "repairAttempts": 0,
       "flaggedAsSourceBugs": 0,
       "gaveUp": 0,
       "durationMs": {
-        "generation": 3411,
-        "firstRun": 2558,
+        "generation": 4975,
+        "firstRun": 5815,
         "repair": 0,
-        "total": 7851
+        "total": 13642
       },
       "tokens": {
-        "input": 3312,
-        "output": 697
+        "input": 3794,
+        "output": 1097
       },
-      "costUsd": 0.0056205,
+      "costUsd": 0.007782,
       "initial": {
         "status": "passed",
-        "passed": 10,
+        "passed": 11,
         "failed": 0,
         "skipped": 0,
         "coverage": {
-          "lines": 92.83,
-          "statements": 92.83,
+          "lines": 95.82,
+          "statements": 95.82,
           "functions": 100,
-          "branches": 78.57
+          "branches": 88
         }
       },
       "final": {
         "status": "passed",
-        "passed": 10,
+        "passed": 11,
         "failed": 0,
         "skipped": 0,
         "coverage": {
-          "lines": 92.83,
-          "statements": 92.83,
+          "lines": 95.82,
+          "statements": 95.82,
           "functions": 100,
-          "branches": 78.57
+          "branches": 88
         }
       },
       "stopReason": "all-passing"
@@ -324,26 +322,26 @@
       "flaggedAsSourceBugs": 0,
       "gaveUp": 0,
       "durationMs": {
-        "generation": 2378,
-        "firstRun": 2804,
-        "repair": 23355,
-        "total": 29877
+        "generation": 2337,
+        "firstRun": 2093,
+        "repair": 5549,
+        "total": 12079
       },
       "tokens": {
-        "input": 3895,
-        "output": 534
+        "input": 4348,
+        "output": 587
       },
-      "costUsd": 0.00532425,
+      "costUsd": 0.0059025,
       "initial": {
         "status": "failed",
         "passed": 5,
         "failed": 1,
         "skipped": 0,
         "coverage": {
-          "lines": 98.18,
-          "statements": 98.18,
+          "lines": 93.63,
+          "statements": 93.63,
           "functions": 100,
-          "branches": 91.3
+          "branches": 93.47
         }
       },
       "final": {
@@ -355,7 +353,7 @@
           "lines": 98.18,
           "statements": 98.18,
           "functions": 100,
-          "branches": 91.48
+          "branches": 95.83
         }
       },
       "stopReason": "all-passing"
@@ -366,46 +364,46 @@
       "why": "UMD wrapper instead of plain exports",
       "exportedFunctions": 1,
       "testedFunctions": 1,
-      "generated": 5,
-      "accepted": 5,
+      "generated": 6,
+      "accepted": 6,
       "rejected": {},
       "mocked": [],
-      "repairAttempts": 2,
+      "repairAttempts": 1,
       "flaggedAsSourceBugs": 0,
       "gaveUp": 0,
       "durationMs": {
-        "generation": 1910,
-        "firstRun": 2735,
-        "repair": 7878,
-        "total": 13937
+        "generation": 1809,
+        "firstRun": 5114,
+        "repair": 7203,
+        "total": 16747
       },
       "tokens": {
-        "input": 13968,
-        "output": 611
+        "input": 9768,
+        "output": 456
       },
-      "costUsd": 0.0132255,
+      "costUsd": 0.009378,
       "initial": {
         "status": "failed",
         "passed": 4,
-        "failed": 1,
+        "failed": 2,
         "skipped": 0,
         "coverage": {
           "lines": 86.95,
           "statements": 86.95,
           "functions": 50,
-          "branches": 86.95
+          "branches": 91.3
         }
       },
       "final": {
         "status": "passed",
-        "passed": 5,
+        "passed": 6,
         "failed": 0,
         "skipped": 0,
         "coverage": {
-          "lines": 86.95,
-          "statements": 86.95,
+          "lines": 85.5,
+          "statements": 85.5,
           "functions": 50,
-          "branches": 92
+          "branches": 87.5
         }
       },
       "stopReason": "all-passing"
@@ -426,16 +424,16 @@
       "flaggedAsSourceBugs": 0,
       "gaveUp": 0,
       "durationMs": {
-        "generation": 1720,
-        "firstRun": 2755,
-        "repair": 4766,
-        "total": 10807
+        "generation": 2140,
+        "firstRun": 5743,
+        "repair": 7552,
+        "total": 18660
       },
       "tokens": {
-        "input": 2194,
+        "input": 2556,
         "output": 455
       },
-      "costUsd": 0.003693,
+      "costUsd": 0.0039645,
       "initial": {
         "status": "failed",
         "passed": 4,
@@ -468,10 +466,10 @@
       "why": "file system, os, and crypto side effects to mock",
       "exportedFunctions": 7,
       "testedFunctions": 3,
-      "generated": 25,
-      "accepted": 12,
+      "generated": 27,
+      "accepted": 13,
       "rejected": {
-        "spies on `configDotenv`, a function under test; calls inside the source file bypass spies": 5,
+        "spies on `configDotenv`, a function under test; calls inside the source file bypass spies": 6,
         "spies on `_parseVault`, a function under test; calls inside the source file bypass spies": 3,
         "spies on `parse`, a function under test; calls inside the source file bypass spies": 4,
         "spies on `_configVault`, a function under test; calls inside the source file bypass spies": 1
@@ -485,38 +483,38 @@
       "flaggedAsSourceBugs": 0,
       "gaveUp": 0,
       "durationMs": {
-        "generation": 10741,
-        "firstRun": 4133,
-        "repair": 5556,
-        "total": 22188
+        "generation": 12009,
+        "firstRun": 6294,
+        "repair": 7880,
+        "total": 29156
       },
       "tokens": {
-        "input": 7618,
-        "output": 3457
+        "input": 8410,
+        "output": 3228
       },
-      "costUsd": 0.02127,
+      "costUsd": 0.0208335,
       "initial": {
         "status": "failed",
         "passed": 11,
-        "failed": 1,
+        "failed": 2,
         "skipped": 0,
         "coverage": {
-          "lines": 36.56,
-          "statements": 36.56,
+          "lines": 35.73,
+          "statements": 35.73,
           "functions": 21.42,
-          "branches": 82.35
+          "branches": 75
         }
       },
       "final": {
         "status": "passed",
-        "passed": 12,
+        "passed": 13,
         "failed": 0,
         "skipped": 0,
         "coverage": {
-          "lines": 36.56,
-          "statements": 36.56,
+          "lines": 35.73,
+          "statements": 35.73,
           "functions": 21.42,
-          "branches": 82.35
+          "branches": 75
         }
       },
       "stopReason": "all-passing"

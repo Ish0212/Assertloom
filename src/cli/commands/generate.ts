@@ -117,6 +117,7 @@ function buildReport(file: string, generation: GenerationResult, run: RunResult,
     mocks: { mocked: generation.mocks.mocked, real: generation.mocks.real, globals: generation.mocks.globals },
     generated: generation.suites.reduce((n, s) => n + s.cases.length, 0),
     rejected: generation.rejected,
+    syntaxRetry: generation.syntaxRetry,
     initial: repair?.initial ?? summarize(run),
     attempts: repair?.attempts ?? [],
     gaveUp: repair?.gaveUp ?? [],
@@ -236,6 +237,10 @@ async function runGenerate(
   console.log(
     `✓ Generated ${caseCount} test cases (${byCategory("normal")} normal, ${byCategory("edge")} edge, ${byCategory("error")} error)`,
   );
+  if (result.syntaxRetry) {
+    const { recovered, requested, status } = result.syntaxRetry;
+    console.log("  Syntax retry: " + recovered + "/" + requested + " recovered (" + status + ")");
+  }
   for (const r of result.rejected) console.log(`  ! rejected ${r.functionName} › "${r.name}": ${r.reason}`);
   console.log(`  Tokens: ${tokens(result.usage, result.model)} (${result.model})`);
 

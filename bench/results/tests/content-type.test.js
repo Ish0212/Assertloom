@@ -2,56 +2,79 @@
 const { format, parse } = require("./index");
 
 describe("format", () => {
-  it("formats type with sorted parameters", () => {
-    const result = format({ type: 'text/html', parameters: { b: '2', a: '1' } })
-    expect(result).toBe('text/html; a=1; b=2')
+  it("throws when obj is missing or not an object", () => {
+    expect.hasAssertions();
+    expect(() => format()).toThrow(TypeError)
+    expect(() => format(null)).toThrow('argument obj is required')
+    expect(() => format('text')).toThrow('argument obj is required')
+    expect(() => format(42)).toThrow('argument obj is required')
   });
 
-  it("formats values that require quoting and escaping", () => {
-    const result = format({ type: 'application/json', parameters: { quote: 'a"b\\c', space: 'hello world' } })
-    expect(result).toBe('application/json; quote="a\\"b\\\\c"; space="hello world"')
+  it("throws when type is missing or invalid", () => {
+    expect.hasAssertions();
+    expect(() => format({})).toThrow('invalid type')
+    expect(() => format({ type: '' })).toThrow('invalid type')
+    expect(() => format({ type: 'textplain' })).toThrow('invalid type')
+    expect(() => format({ type: 'text/plain; charset=utf-8' })).toThrow('invalid type')
   });
 
-  it("omits parameters when none are provided", () => {
-    const result = format({ type: 'image/png' })
-    expect(result).toBe('image/png')
+  it("formats a type without parameters", () => {
+    expect.hasAssertions();
+    expect(format({ type: 'text/html' })).toBe('text/html')
+    expect(format({ type: 'application/json', parameters: undefined })).toBe('application/json')
   });
 
-  it("throws when argument object is missing", () => {
-    expect(() => format()).toThrow(new TypeError('argument obj is required'))
+  it("sorts parameters and quotes values when needed", () => {
+    expect.hasAssertions();
+    expect(format({ type: 'text/html', parameters: { z: 'last', a: 'first', charset: 'utf-8' } })).toBe('text/html; a=first; charset=utf-8; z=last')
+    expect(format({ type: 'text/plain', parameters: { q: 'hello world' } })).toBe('text/plain; q="hello world"')
   });
 
-  it("throws for invalid type or parameter name", () => {
-    expect(() => format({ type: 'not a type' })).toThrow(new TypeError('invalid type'))
-    expect(() => format({ type: 'text/plain', parameters: { 'bad name': 'x' } })).toThrow(new TypeError('invalid parameter name'))
+  it("quotes special characters and rejects invalid parameter names or values", () => {
+    expect.hasAssertions();
+    expect(format({ type: 'text/plain', parameters: { title: 'a"b\\c' } })).toBe('text/plain; title="a\\"b\\\\c"')
+    expect(() => format({ type: 'text/plain', parameters: { 'bad name': 'x' } })).toThrow('invalid parameter name')
+    expect(() => format({ type: 'text/plain', parameters: { ok: 'snowman ☃' } })).toThrow('invalid parameter value')
   });
 });
 
 describe("parse", () => {
-  it("parses type and parameters from a header string", () => {
-    const result = parse('Text/HTML; charset=utf-8; boundary=something')
-    expect(result.type).toBe('text/html')
-    expect(result.parameters).toEqual({ charset: 'utf-8', boundary: 'something' })
+  it("throws when string is missing", () => {
+    expect.hasAssertions();
+    expect(() => parse()).toThrow('argument string is required')
+    expect(() => parse(null)).toThrow('argument string is required')
+    expect(() => parse('')).toThrow('argument string is required')
   });
 
-  it("parses quoted and escaped parameter values", () => {
-    const result = parse('application/json; title="a\\"b\\\\c"; empty=""')
-    expect(result.type).toBe('application/json')
-    expect(result.parameters).toEqual({ title: 'a"b\\c', empty: '' })
+  it("accepts req-like and res-like objects with content-type headers", () => {
+    expect.hasAssertions();
+    expect(parse({ headers: { 'content-type': 'Text/HTML; Charset=UTF-8' } })).toEqual({ type: 'text/html', parameters: { charset: 'UTF-8' } })
+    expect(parse({ getHeader: name => name === 'content-type' ? 'application/json' : undefined })).toEqual({ type: 'application/json', parameters: {} })
   });
 
-  it("accepts req-like and res-like objects", () => {
-    const reqResult = parse({ headers: { 'content-type': 'text/plain; charset=utf-8' } })
-    const resResult = parse({ getHeader: (name) => name === 'content-type' ? 'text/plain; charset=utf-8' : undefined })
-    expect(reqResult.type).toBe('text/plain')
-    expect(reqResult.parameters).toEqual({ charset: 'utf-8' })
-    expect(resResult.type).toBe('text/plain')
-    expect(resResult.parameters).toEqual({ charset: 'utf-8' })
+  it("throws when object headers are missing or not strings", () => {
+    expect.hasAssertions();
+    expect(() => parse({ headers: {} })).toThrow('content-type header is missing from object')
+    expect(() => parse({ headers: { 'content-type': 123 } })).toThrow('content-type header is missing from object')
+    expect(() => parse({ getHeader: () => undefined })).toThrow('content-type header is missing from object')
   });
 
-  it("throws on invalid or malformed media types", () => {
-    expect(() => parse('')).toThrow(new TypeError('argument string is required'))
-    expect(() => parse('text')).toThrow(new TypeError('invalid media type'))
-    expect(() => parse('text/plain; charset=utf-8; broken')).toThrow(new TypeError('invalid parameter format'))
+  it("throws when header value is not a string or media type is invalid", () => {
+    expect.hasAssertions();
+    expect(() => parse({ headers: { 'content-type': { value: 'text/plain' } } })).toThrow('content-type header is missing from object')
+    expect(() => parse('plain')).toThrow('invalid media type')
+    expect(() => parse('text/plain; charset=utf-8; bad')).toThrow('invalid parameter format')
+  });
+
+  it("parses quoted parameters and unescapes quoted pairs", () => {
+    expect.hasAssertions();
+    expect(parse('text/plain; title="a\\"b\\\\c"; empty=""')).toEqual({ type: 'text/plain', parameters: { title: 'a"b\\c', empty: '' } })
+    expect(parse('application/xml; charset=utf-8')).toEqual({ type: 'application/xml', parameters: { charset: 'utf-8' } })
+  });
+
+  it("rejects malformed parameters and preserves lowercase type and parameter names", () => {
+    expect.hasAssertions();
+    expect(() => parse('text/plain; charset=utf-8; version=1 extra')).toThrow('invalid parameter format')
+    expect(parse('IMAGE/SVG+XML; Foo=Bar')).toEqual({ type: 'image/svg+xml', parameters: { foo: 'Bar' } })
   });
 });

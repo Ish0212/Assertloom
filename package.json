@@ -1,6 +1,6 @@
 {
   "name": "assertloom",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "Generate and run Jest tests for JS/TS with human review, optional repair, mutation testing, coverage guidance, and incremental caching.",
   "type": "module",
   "author": "Ish0212",

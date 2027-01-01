@@ -2,30 +2,31 @@
 const escapeHtml = require("./index");
 
 describe("escapeHtml", () => {
-  it("returns input unchanged when no escapable characters are present", () => {
-    expect(escapeHtml('plain text 123')).toBe('plain text 123');
-    expect(escapeHtml('ABCxyz_-.,')).toBe('ABCxyz_-.,');
+  it("returns the original string when no special characters are present", () => {
+    expect.hasAssertions();
+    const input = 'plain text 123';
+    expect(escapeHtml(input)).toBe(input);
   });
 
-  it("escapes all supported HTML special characters", () => {
-    expect(escapeHtml(`"'&<>`)).toBe('&quot;&#39;&amp;&lt;&gt;');
-    expect(escapeHtml('a"b&c<d>e\'f')).toBe('a&quot;b&amp;c&lt;d&gt;e&#39;f');
+  it("escapes every supported HTML character", () => {
+    expect.hasAssertions();
+    expect(escapeHtml('"\'&<>')).toBe('&quot;&#39;&amp;&lt;&gt;');
   });
 
-  it("preserves surrounding text while escaping characters in the middle", () => {
-    expect(escapeHtml('hello & welcome <user>')).toBe('hello &amp; welcome &lt;user&gt;');
-    expect(escapeHtml('x<y&z>')).toBe('x&lt;y&amp;z&gt;');
+  it("escapes mixed text with characters in the middle and at the end", () => {
+    expect.hasAssertions();
+    expect(escapeHtml('a<"b&c\'d>e')).toBe('a&lt;&quot;b&amp;c&#39;d&gt;e');
   });
 
-  it("converts non-string inputs using string coercion", () => {
+  it("returns an empty string unchanged", () => {
+    expect.hasAssertions();
+    expect(escapeHtml('')).toBe('');
+  });
+
+  it("coerces non-string input to a string before escaping", () => {
+    expect.hasAssertions();
     expect(escapeHtml(42)).toBe('42');
     expect(escapeHtml(null)).toBe('null');
     expect(escapeHtml(undefined)).toBe('undefined');
-  });
-
-  it("handles empty string and strings with repeated escapable characters", () => {
-    expect(escapeHtml('')).toBe('');
-    expect(escapeHtml('&&&&')).toBe('&amp;&amp;&amp;&amp;');
-    expect(escapeHtml('<<<<')).toBe('&lt;&lt;&lt;&lt;');
   });
 });

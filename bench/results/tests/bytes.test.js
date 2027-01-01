@@ -3,82 +3,99 @@ const bytes = require("./index");
 const { format, parse } = require("./index");
 
 describe("format", () => {
-  it("formats bytes with default unit selection", () => {
-    const result = format(1536);
-    expect(result).toBe('1.5KB');
-  });
-
-  it("applies custom separators and fixed decimals", () => {
-    const result = format(1234, { thousandsSeparator: ',', unitSeparator: ' ', fixedDecimals: true, decimalPlaces: 2 });
-    expect(result).toBe('1.21 KB');
-  });
-
-  it("uses the provided unit when valid", () => {
-    const result = format(2048, { unit: 'kb', decimalPlaces: 1 });
-    expect(result).toBe('2kb');
-  });
-
   it("returns null for non-finite values", () => {
-    expect(format(Infinity)).toBeNull();
+    expect.hasAssertions();
     expect(format(NaN)).toBeNull();
+    expect(format(Infinity)).toBeNull();
+    expect(format(-Infinity)).toBeNull();
   });
 
-  it("preserves sign for negative values", () => {
-    expect(format(-1536)).toBe('-1.5KB');
+  it("uses default unit selection and trims trailing zeros", () => {
+    expect.hasAssertions();
+    expect(format(1536)).toBe('1.5KB');
+    expect(format(1024)).toBe('1KB');
+    expect(format(999)).toBe('999B');
+  });
+
+  it("respects explicit unit and separators", () => {
+    expect.hasAssertions();
+    expect(format(1536, { unit: 'B', decimalPlaces: 0, thousandsSeparator: ',', unitSeparator: ' ' })).toBe('1,536 B');
+    expect(format(1048576, { unit: 'mb', decimalPlaces: 2, unitSeparator: ' ', thousandsSeparator: ',' })).toBe('1 mb');
+  });
+
+  it("keeps fixed decimals when requested", () => {
+    expect.hasAssertions();
+    expect(format(1500, { unit: 'KB', decimalPlaces: 2, fixedDecimals: true })).toBe('1.46KB');
+    expect(format(1024, { unit: 'KB', decimalPlaces: 3, fixedDecimals: true })).toBe('1.000KB');
+  });
+
+  it("handles negative values with default unit selection", () => {
+    expect.hasAssertions();
+    expect(format(-1024)).toBe('-1KB');
+    expect(format(-1500, { decimalPlaces: 1 })).toBe('-1.5KB');
   });
 });
 
 describe("parse", () => {
-  it("returns numeric input unchanged", () => {
-    expect(parse(4096)).toBe(4096);
+  it("returns numeric inputs unchanged except NaN", () => {
+    expect.hasAssertions();
+    expect(parse(42)).toBe(42);
     expect(parse(0)).toBe(0);
+    expect(parse(-7.5)).toBe(-7.5);
   });
 
-  it("parses strings with explicit units", () => {
-    expect(parse('1kb')).toBe(1024);
-    expect(parse('1.5mb')).toBe(1572864);
-  });
-
-  it("parses strings without a unit as bytes", () => {
-    expect(parse('42')).toBe(42);
-    expect(parse('0010')).toBe(10);
-  });
-
-  it("returns null for non-string non-number input", () => {
+  it("returns null for non-string non-number values", () => {
+    expect.hasAssertions();
+    expect(parse(undefined)).toBeNull();
     expect(parse(null)).toBeNull();
     expect(parse({})).toBeNull();
-    expect(parse(undefined)).toBeNull();
   });
 
-  it("returns null when the string cannot be parsed", () => {
-    expect(parse('abc')).toBe(null);
-    expect(parse('1xb')).toBe(1);
+  it("parses valid unit strings with decimals and whitespace", () => {
+    expect.hasAssertions();
+    expect(parse('1kb')).toBe(1024);
+    expect(parse('1.5 MB')).toBe(1572864);
+    expect(parse('+2 gb')).toBe(2147483648);
+  });
+
+  it("falls back to integer parsing when no unit matches", () => {
+    expect.hasAssertions();
+    expect(parse('123')).toBe(123);
+    expect(parse('123xyz')).toBe(123);
+    expect(parse('-42 apples')).toBe(-42);
+  });
+
+  it("returns null for unparseable strings", () => {
+    expect.hasAssertions();
+    expect(parse('foo')).toBeNull();
+    expect(parse('')).toBeNull();
+    expect(parse('   ')).toBeNull();
   });
 });
 
 describe("bytes", () => {
-  it("parses string input by delegating to parse", () => {
-    const result = bytes('2kb');
-    expect(result).toBe(2048);
-  });
-
-  it("formats number input by delegating to format", () => {
-    const result = bytes(1024);
-    expect(result).toBe('1KB');
-  });
-
   it("returns null for unsupported input types", () => {
+    expect.hasAssertions();
     expect(bytes(undefined)).toBeNull();
-    expect(bytes({})).toBeNull();
     expect(bytes(null)).toBeNull();
+    expect(bytes({})).toBeNull();
   });
 
-  it("forwards options when formatting a number", () => {
-    const result = bytes(1536, { decimalPlaces: 1, unitSeparator: ' ', fixedDecimals: true });
-    expect(result).toBe('1.5 KB');
+  it("parses string inputs through parse", () => {
+    expect.hasAssertions();
+    expect(bytes('1024')).toBe(1024);
+    expect(bytes('1.5kb')).toBe(1536);
   });
 
-  it("handles zero bytes", () => {
-    expect(bytes(0)).toBe('0B');
+  it("formats numeric inputs through format defaults", () => {
+    expect.hasAssertions();
+    expect(bytes(1536)).toBe('1.5KB');
+    expect(bytes(1000)).toBe('1000B');
+  });
+
+  it("passes options through to format for numeric inputs", () => {
+    expect.hasAssertions();
+    expect(bytes(1500, { decimalPlaces: 1, thousandsSeparator: ',', unitSeparator: ' ', unit: 'kb' })).toBe('1.5 kb');
+    expect(bytes(1048576, { fixedDecimals: true, decimalPlaces: 3 })).toBe('1.000MB');
   });
 });

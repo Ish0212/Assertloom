@@ -4,7 +4,7 @@ import { GENERATION_SYSTEM_PROMPT, buildGenerationPrompt } from "../ai/prompts.j
 import { formatUsd, promptTokens, type Budget } from "../ai/pricing.js";
 import type { LLMProvider, TokenUsage } from "../ai/provider.js";
 import { redactSecrets } from "../ai/redact.js";
-import { analyzeSource } from "../analyzer/index.js";
+import { analyzeSource, parseSource } from "../analyzer/index.js";
 import { UserError } from "../errors.js";
 import type { FileAnalysis, SourceFile } from "../types/index.js";
 import {
@@ -15,6 +15,8 @@ import {
   traceSpan,
   updateSpanMetadata,
 } from "../tracing/index.js";
+import { branchHints } from "./branchHints.js";
+import { validateWithRetry, type SyntaxRetry } from "./syntaxRetry.js";
 import { existingTests, openCache } from "./incremental.js";
 import { planImports } from "./importPlan.js";
 import { planMocks, type MockPlan } from "./mocks.js";
@@ -28,7 +30,7 @@ export class GenerationError extends UserError {}
 export class BudgetExceededError extends GenerationError {}
 
 // Bump when the acceptance policy changes. Earlier caches may contain auto-repaired assertions.
-const CACHE_VERSION = "0.7.0";
+const CACHE_VERSION = "0.8.0";
 const MAX_SOURCE_CHARS = 60_000;
 const MAX_OUTPUT_TOKENS = 32_000;
 
@@ -46,6 +48,7 @@ export interface GenerationResult {
   model: string;
   usage: TokenUsage;
   redactions: number;
+  syntaxRetry?: SyntaxRetry;
   reused?: string[];
   existingCount?: number;
   saveCache?: (suites: ValidatedSuite[]) => Promise<void>;
@@ -70,7 +73,8 @@ interface GenerationOptions {
 async function prepareGeneration(options: GenerationOptions, testPath: string) {
   const { source } = options;
   const code = await readFile(source.absolutePath, "utf8");
-  const analysis = analyzeSource(code, source);
+  const ast = parseSource(code, source.extension);
+  const analysis = analyzeSource(code, source, ast);
   const targets = analysis.functions.filter((fn) => fn.exported);
 
   if (targets.length === 0) throw new GenerationError(`No exported functions or class methods in ${analysis.file}.`);
@@ -108,7 +112,9 @@ async function prepareGeneration(options: GenerationOptions, testPath: string) {
   });
 
   if (isTracingEnabled()) updateSpanMetadata(analysisMetadata({ analysis, mocks, redactions: redacted.redactions }));
-  const prompt = [basePrompt, existing?.hint, options.guidance].filter(Boolean).join("\n");
+  // Never reintroduce hidden source fragments via AST offsets after redaction.
+  const branches = redacted.redactions || !missing.length ? "" : branchHints(ast, code, missing);
+  const prompt = [basePrompt, branches, existing?.hint, options.guidance].filter(Boolean).join("\n");
   return { analysis, plan, mocks, redacted, prompt, existing, cache, cached, missing };
 }
 
@@ -147,7 +153,10 @@ async function generateTestsInner(options: GenerationOptions): Promise<Generatio
   budget?.add(response.usage);
 
   const fresh = response.data.suites.filter(s => !cached.some(c => c.functionName === s.functionName));
-  const { suites, rejected } = validateGeneration({ suites: [...cached, ...fresh] }, plan.bindings, source.extension);
+  const usage = { ...response.usage };
+  const { suites, rejected, syntaxRetry } = await validateWithRetry(
+    { suites: [...cached, ...fresh] }, plan.bindings, source, provider, usage, budget, !options.guidance,
+  );
   if (existing) {
     for (const suite of suites) {
       suite.cases = suite.cases.filter(c => {
@@ -177,7 +186,8 @@ async function generateTestsInner(options: GenerationOptions): Promise<Generatio
     promptSource: redacted.code,
     rejected,
     model: response.model,
-    usage: response.usage,
+    usage,
+    syntaxRetry,
     redactions: redacted.redactions,
     reused: cache ? cached.map(s => s.functionName) : undefined,
     existingCount: existing?.titles.length,
