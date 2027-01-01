@@ -1,3 +1,5 @@
+import traverse from "@babel/traverse";
+import type { File } from "@babel/types";
 import { readFile, stat } from "node:fs/promises";
 import { createRequire } from "node:module";
 import path from "node:path";
@@ -45,9 +47,11 @@ export interface MockPlan {
   setup: string[];
   /** Description of the mocks for the model. */
   summary: string;
+  constructors?: string[];
 }
 
 export interface MockOptions {
+  ast?: File;
   analysis: FileAnalysis;
   sourcePath: string;
   testPath: string;
@@ -355,6 +359,32 @@ export async function planMocks(options: MockOptions): Promise<MockPlan> {
   const imports: string[] = [];
   const handles: string[] = [];
   const summary: string[] = [];
+  const defaults: string[] = [];
+  const constructors: string[] = [];
+  let isolateEnv = false;
+  if (options.ast) traverse(options.ast, {
+    MemberExpression(p) {
+      const { object, property, computed } = p.node;
+      if (object.type === "Identifier" && object.name === "process" && !p.scope.getBinding("process") &&
+          (computed ? property.type === "StringLiteral" && property.value === "env" :
+            property.type === "Identifier" && property.name === "env")) isolateEnv = true;
+    },
+    BinaryExpression(p) {
+      // Only mirror a top-level local require that already runs in the source.
+      const { operator, right } = p.node;
+      if (!commonjs || operator !== "instanceof" || right.type !== "Identifier" || names.has(right.name)) return;
+      const binding = p.scope.getBinding(right.name);
+      if (!binding?.constant || !binding.scope.path.isProgram() || !binding.path.isVariableDeclarator()) return;
+      const { id, init } = binding.path.node;
+      if (id.type !== "Identifier" || init?.type !== "CallExpression" || init.callee.type !== "Identifier" ||
+          init.callee.name !== "require" || binding.scope.getBinding("require")) return;
+      const arg = init.arguments[0];
+      if (arg?.type !== "StringLiteral" || !arg.value.startsWith(".") || !real.some(m => m.source === arg.value)) return;
+      constructors.push(names.claim(right.name));
+      imports.push("const " + right.name + " = require(" + JSON.stringify(specifierFromTest(arg.value, sourcePath, testPath)) + ");");
+      summary.push("- Real constructor " + right.name + " is imported. Exercise instanceof with a new instance and the equivalent primitive input. Never mock the constructor.");
+    },
+  });
 
   for (const module of mocked) {
     const usages = analysis.importUsage.filter((u) => u.source === module.source);
@@ -375,6 +405,29 @@ export async function planMocks(options: MockOptions): Promise<MockPlan> {
       if (shape) describeShape(shape, usage.local, names, description, usage.imported === "*" || usage.imported === "default");
     }
     handles.push(...description.handles.map((h) => `const ${h.name} = ${h.init};`));
+
+    if (/^(?:node:)?fs(?:\/promises)?$/.test(module.source)) {
+      // Apply after resetAllMocks so each case starts with the same missing file.
+      for (const u of locals) {
+        const promises = module.source.endsWith("/promises") || u.imported === "promises";
+        for (const method of promises ? ["readFile", "access"] : ["existsSync", "readFileSync", "accessSync"]) {
+          const ref = u.imported === method ? u.local : u.local + "." + method;
+          if (!description.fns.includes(ref)) continue;
+          const mock = typescript ? "jest.mocked(" + ref + ")" : ref;
+          if (method === "existsSync") {
+            defaults.push(mock + ".mockReturnValue(false);");
+            summary.push("- " + ref + " defaults to false. Set true for existing files.");
+            continue;
+          }
+          const error = 'Object.assign(new Error("ENOENT"), { code: "ENOENT" })';
+          const implementation = promises ? "async () => { throw " + error + "; }" : "() => { throw " + error + "; }";
+          defaults.push(mock + ".mockImplementation(" + implementation + ");");
+          summary.push("- " + ref + (promises ? " rejects" : " throws") + " with ENOENT by default. " +
+            (promises ? "Use mockResolvedValue" : "Use mockReturnValue") +
+            (method.startsWith("read") ? " with file contents for successful reads. Map multiple paths independently." : " with undefined for success."));
+        }
+      }
+    }
 
     const detail = module.virtual ? `${module.reason}; virtual mock` : module.reason;
     summary.push(`- ${JSON.stringify(module.source)} (${detail}). Imported in the test file as: ${locals.map((u) => `\`${u.local}\``).join(", ") || "(nothing)"}`);
@@ -411,8 +464,16 @@ export async function planMocks(options: MockOptions): Promise<MockPlan> {
   }
 
   const setup = [handles.join("\n"), globalLines.join("\n")].filter(Boolean);
-  if (mocked.length > 0 || globals.length > 0) {
-    setup.push("beforeEach(() => {\n  jest.resetAllMocks();\n});", "afterEach(() => {\n  jest.restoreAllMocks();\n});");
+  if (isolateEnv && !names.has("process")) {
+    if (mocked.some(m => /^(?:node:)?fs$/.test(m.source))) {
+      summary.push("- Cover file and environment precedence separately. Try an absent key, an existing key with overwrite disabled/enabled, and a missing file followed by a successful read when multiple paths are supported. For guarded error paths supply valid file content first so the intended guard runs.");
+    }
+    defaults.push('jest.replaceProperty(process, "env", { NODE_ENV: "test" });');
+    summary.push("- Each test gets a fresh process.env containing only NODE_ENV=test after imports. Set individual keys before calls. Prefer an explicit environment object when supported.");
+  }
+  if (mocked.length > 0 || globals.length > 0 || defaults.length) {
+    const before = [...(mocked.length || globals.length ? ["jest.resetAllMocks();"] : []), ...defaults];
+    setup.push("beforeEach(() => {\n  " + before.join("\n  ") + "\n});", "afterEach(() => {\n  jest.restoreAllMocks();\n});");
   }
 
   return {
@@ -421,6 +482,7 @@ export async function planMocks(options: MockOptions): Promise<MockPlan> {
     globals,
     imports: [...mockCalls, ...(mockCalls.length ? [""] : []), ...imports],
     setup,
+    constructors,
     summary: summary.join("\n"),
   };
 }

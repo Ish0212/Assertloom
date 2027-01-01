@@ -2,6 +2,12 @@
 
 All notable changes to Assertloom are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## 0.10.0 - Unreleased
+
+- Reset mocked filesystem reads and access checks to missing-file behavior and isolate environment variables per test.
+- Guide generation through catch outcomes, object guards and local constructor branches.
+- Expand the benchmark to 25 pinned packages. Use `--baseline` for the original nine and compare against [four v0.9.0 runs](bench/history/0.9.0-four-runs.md).
+
 ## 0.9.0 - Unreleased
 
 ### Added

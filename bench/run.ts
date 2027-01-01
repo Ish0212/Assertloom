@@ -20,7 +20,7 @@ import { validateSourceFile } from "../src/cli/validateFile.js";
 import { generateTests, writeTestFile, type GenerationResult } from "../src/generator/index.js";
 import { repairTests, summarize, type RepairResult, type RunSummary } from "../src/repair/index.js";
 import { runJest, type RunResult } from "../src/runner/index.js";
-import { TARGETS, type Target } from "./targets.js";
+import { BASELINE_TARGETS, TARGETS, type Target } from "./targets.js";
 
 const benchDir = import.meta.dirname;
 const cacheDir = path.join(benchDir, ".cache");
@@ -271,19 +271,21 @@ async function main() {
       fast: { type: "boolean" },
       quality: { type: "boolean" },
       "base-url": { type: "string" },
+      baseline: { type: "boolean" },
       only: { type: "string" },
       "max-cost": { type: "string", default: "0.5" },
     },
   });
   const only = values.only?.split(",").map((s) => s.trim());
-  const targets = only ? TARGETS.filter((t) => only.includes(t.package.split("@")[0])) : TARGETS;
+  const suite = values.baseline ? BASELINE_TARGETS : TARGETS;
+  const targets = only ? suite.filter((t) => only.includes(t.package.split("@")[0])) : suite;
   if (targets.length === 0) throw new Error(`No targets match --only ${values.only}`);
 
   const mode = generationMode(values);
   const providerOptions: ProviderOptions = { mode, model: values.model, baseUrl: values["base-url"] };
   const model = createProvider(values.provider, providerOptions).model;
   // Only use known directory names, never arbitrary --model input.
-  const resultsDir = path.join(benchDir, "results", mode && model === "gpt-6-luna" ? "gpt-6-luna" : "", mode ?? "");
+  const resultsDir = path.join(benchDir, "results", values.baseline ? "baseline" : "", mode && model === "gpt-6-luna" ? "gpt-6-luna" : "", mode ?? "");
   const testsDir = path.join(resultsDir, "tests");
   await rm(testsDir, { recursive: true, force: true });
   await mkdir(testsDir, { recursive: true });
