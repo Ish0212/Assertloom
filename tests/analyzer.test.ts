@@ -264,7 +264,7 @@ describe("analyzer: classes (classes.ts)", async () => {
   });
 });
 
-describe("analyzer: CommonJS classes (classes.cjs)", async () => {
+describe("analyzer: CommonJS classes", async () => {
   const analysis = await analyze("fixtures/analyzer/classes.cjs");
 
   it("reads classes from module.exports objects and assignments", () => {
@@ -283,6 +283,23 @@ describe("analyzer: CommonJS classes (classes.cjs)", async () => {
       ["Queue", "enqueue", "method", false],
       ["Helper", "greet", "method", false],
     ]);
+  });
+
+  it("tracks a class assigned to module.exports as the default export", async () => {
+    const direct = await analyze("fixtures/analyzer/default-class.cjs");
+    const defaultExport = { exported: true, exportedAs: ["default"] };
+
+    expect(direct.moduleSystem).toBe("commonjs");
+    expect(direct.classes).toMatchObject([{ name: "Greeter", ...defaultExport }]);
+    expect(fn(direct, "Greeter")).toMatchObject({ className: "Greeter", kind: "constructor", ...defaultExport });
+    expect(fn(direct, "greet")).toMatchObject({ className: "Greeter", kind: "method", ...defaultExport });
+  });
+
+  it("preserves the named export on members of a class assigned to exports.Queue", () => {
+    const namedExport = { className: "Queue", exported: true, exportedAs: ["Queue"] };
+
+    expect(fn(analysis, "Queue")).toMatchObject({ kind: "constructor", ...namedExport });
+    expect(fn(analysis, "enqueue")).toMatchObject({ kind: "method", ...namedExport });
   });
 });
 
