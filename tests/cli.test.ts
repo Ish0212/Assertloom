@@ -29,8 +29,23 @@ describe("assertloom CLI", () => {
 
     expect(code).toBe(0);
     expect(stdout).toContain("--trace");
+    expect(stdout).toContain("--fast");
+    expect(stdout).toContain("--quality");
     expect(stdout).toContain("metadata-only");
   });
+
+  it.each([["generate", "examples/math.ts"], ["ci", "--dry-run"]])("rejects conflicting modes for %s", (command, arg) => {
+    const result = runCli(command, arg, "--fast", "--quality");
+    expect(result.code).not.toBe(0);
+    expect(result.stderr).toContain("--fast");
+    expect(result.stderr).toContain("--quality");
+  }, 30000);
+
+  it("passes the mode and model to the provider before making an API call", () => {
+    const result = runCli("generate", "examples/math.ts", "--quality", "--model", "unsupported");
+    expect(result.code).toBe(1);
+    expect(result.stderr).toContain("gpt-6-luna");
+  }, 30000);
 
   it("analyzes the math example", () => {
     const { code, stdout } = runCli("analyze", "examples/math.ts");

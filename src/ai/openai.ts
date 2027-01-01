@@ -1,17 +1,25 @@
 import OpenAI from "openai";
 import { zodTextFormat } from "openai/helpers/zod";
-import { ProviderError, type LLMProvider, type StructuredRequest, type StructuredResponse } from "./provider.js";
+import { ProviderError, type GenerationMode, type LLMProvider, type StructuredRequest, type StructuredResponse } from "./provider.js";
 
 export const DEFAULT_OPENAI_MODEL = "gpt-5.4-mini";
+
+const MODE_MODELS: readonly string[] = [DEFAULT_OPENAI_MODEL, "gpt-6-luna"];
 
 export class OpenAIProvider implements LLMProvider {
   readonly name = "openai";
   private readonly client: OpenAI;
+  readonly generationMode?: GenerationMode;
 
   constructor(
     readonly model: string = DEFAULT_OPENAI_MODEL,
     apiKey: string | undefined = process.env.OPENAI_API_KEY,
+    mode?: GenerationMode,
   ) {
+    if (mode && !MODE_MODELS.includes(model)) {
+      throw new ProviderError("Generation modes require an OpenAI model from " + MODE_MODELS.join(", ") + ".");
+    }
+    if (MODE_MODELS.includes(model)) this.generationMode = mode ?? "quality";
     if (!apiKey) {
       throw new ProviderError(
         "OPENAI_API_KEY is not set. Create a key at https://platform.openai.com/api-keys and set it as an environment variable.",
@@ -24,12 +32,11 @@ export class OpenAIProvider implements LLMProvider {
   async generateStructured<T>(request: StructuredRequest<T>): Promise<StructuredResponse<T>> {
     let response;
     try {
-      const checkExpectations = this.model === DEFAULT_OPENAI_MODEL && request.schemaName === "assertloom_tests";
+      const checkExpectations = this.generationMode !== undefined && request.schemaName === "assertloom_tests";
       // Reasoning tokens share the output limit with every generated suite.
-      const effort = (request.targetCount ?? 1) > 4 ? "low" : "medium";
+      const effort = this.generationMode === "fast" ? "none" : (request.targetCount ?? 1) > 4 ? "low" : "medium";
       response = await this.client.responses.parse({
         model: this.model,
-        // Give the default model time to check expected values before emitting assertions.
         // Keep repairs, syntax retries and other models on their provider defaults.
         ...(checkExpectations ? { reasoning: { effort } } : {}),
         input: [

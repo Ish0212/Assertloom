@@ -141,7 +141,27 @@ npx assertloom generate examples/math.ts --model gpt-5.4  # pick a model
 
 From a source checkout, use `npm run dev -- generate ...` instead of `npx assertloom generate ...`.
 
-When generating test suites with the default OpenAI model (`gpt-5.4-mini`), Assertloom requests medium reasoning effort for up to four targets and low effort for larger batches to leave room for test bodies. This can increase latency and billed output tokens. The existing spending limit still applies. These requests have a five-minute timeout and no automatic retries. Repair calls and syntax retries keep the provider default. Override the model with `--model` or `ASSERTLOOM_MODEL`.
+### Choosing a generation mode
+
+Choose one mode for `generate` or `ci` with OpenAI `gpt-5.4-mini` (default model) or `gpt-6-luna`.
+
+| Flag | Generation behavior |
+| --- | --- |
+| `--fast` | Disables extra reasoning to prioritize latency and cost. |
+| `--quality` (default) | Uses medium reasoning for up to four targets and low effort for larger batches to leave room for test bodies. This can increase latency and billed output tokens. |
+
+```bash
+npx assertloom generate examples/math.ts --fast --dry-run
+npx assertloom generate examples/math.ts --quality
+npx assertloom generate examples/math.ts --model gpt-6-luna --quality
+npx assertloom ci --files examples/math.ts --fast
+```
+
+The `--fast` flag changes reasoning effort and leaves the API service tier unchanged. Both modes keep the same validation, spending limits, five-minute generation timeout and human review defaults. Automatic repair remains opt-in. Repair and syntax correction calls use provider defaults. Incremental caches are separate for each mode.
+
+For other models or providers, omit both flags. Override the model with `--model` or `ASSERTLOOM_MODEL`.
+
+### Providers
 
 Other providers are selected with `--provider`:
 
@@ -345,6 +365,20 @@ Assertloom also runs as a GitHub Action on pull requests. It generates and runs 
 See [docs/github-action.md](docs/github-action.md) for the complete workflow (including the fork guard), inputs and outputs, budget and failure behavior, and the trust model. A copyable workflow is in [`examples/github-action/assertloom.yml`](examples/github-action/assertloom.yml). The same pipeline runs locally with `assertloom ci --base origin/main`.
 
 ## Benchmark
+
+Run the same pinned packages in both modes from a source checkout. Each run makes paid API calls and writes its own results under `bench/results/fast/` or `bench/results/quality/`. The comparison checks that both runs used matching targets, model, platform and per-file spending limit.
+
+```bash
+npm run bench -- --fast
+npm run bench -- --quality
+node bench/compare-modes.mjs
+
+# Keep Luna results separately under bench/results/gpt-6-luna/
+npm run bench -- --model gpt-6-luna --fast
+npm run bench -- --model gpt-6-luna --quality
+node bench/compare-modes.mjs gpt-6-luna
+node bench/compare-modes.mjs --all
+```
 
 `npm run bench` downloads one file from each of nine independent open-source packages, pinned to exact versions (`bench/targets.ts`), and runs the full pipeline on each: generate, run, and repair. It records generation, execution, and repair success rates, runtime, model cost, and coverage. Results are written to `bench/results/latest.json` and `latest.md`, and the final test files to `bench/results/tests/`. It needs `OPENAI_API_KEY`; use `--only ms,cookie` for a subset and `--model` to compare models.
 

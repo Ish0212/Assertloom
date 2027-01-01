@@ -46,6 +46,7 @@ export interface GenerationResult {
   promptSource: string;
   rejected: RejectedCase[];
   model: string;
+  generationMode?: LLMProvider["generationMode"];
   usage: TokenUsage;
   redactions: number;
   syntaxRetry?: SyntaxRetry;
@@ -95,7 +96,7 @@ async function prepareGeneration(options: GenerationOptions, testPath: string) {
   const redacted = redactSecrets(code);
   const existing = options.existing ? await existingTests(source) : undefined;
   const cache = options.incremental && !options.guidance ? await openCache(source, code, plan.bindings, [
-    CACHE_VERSION, GENERATION_SYSTEM_PROMPT, options.provider.name, options.provider.model, options.endpoint,
+    CACHE_VERSION, GENERATION_SYSTEM_PROMPT, options.provider.name, options.provider.model, options.endpoint, options.provider.generationMode,
     testPath, mocks.summary, mocks.setup, options.mock, options.keepReal, existing?.titles,
   ], options.cacheDir) : undefined;
   // Validate cached bodies once against all targets. Regenerate the entire binding on any rejection.
@@ -213,6 +214,7 @@ async function generateTestsInner(options: GenerationOptions): Promise<Generatio
     promptSource: redacted.code,
     rejected,
     model: response.model,
+    generationMode: provider.generationMode,
     usage,
     syntaxRetry,
     redactions: redacted.redactions,

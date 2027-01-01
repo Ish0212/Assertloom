@@ -82,6 +82,20 @@ it("regenerates a whole cached suite if one body is invalid and preserves target
   expect(fake.requests).toHaveLength(1);
 });
 
+it("keeps cached fast and quality suites separate", async () => {
+  const source = await validateSourceFile(file);
+  const generate = (generationMode: "fast" | "quality") => generateTests({
+    source, incremental: true, cacheDir, provider: Object.assign(provider(), { generationMode }),
+  });
+  const fast = await generate("fast");
+  await fast.saveCache!(fast.suites);
+  const quality = await generate("quality");
+  expect(quality.reused).toEqual([]);
+  await quality.saveCache!(quality.suites);
+  expect((await generate("fast")).reused).toHaveLength(3);
+  expect((await generate("quality")).reused).toHaveLength(3);
+});
+
 it("invalidates shared code, model settings and corrupt cache files", async () => {
   const options = await populate();
   const fake = provider();

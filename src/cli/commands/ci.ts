@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { appendFile, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { Option, type Command } from "commander";
-import { createProvider, PROVIDERS, type LLMProvider, type ProviderOptions } from "../../ai/index.js";
+import { createProvider, generationMode, PROVIDERS, type LLMProvider, type ProviderOptions } from "../../ai/index.js";
 import { Budget } from "../../ai/pricing.js";
 import { UserError } from "../../errors.js";
 import { MAX_REPAIR_ATTEMPTS } from "../../repair/index.js";
@@ -36,6 +36,8 @@ export interface CiCommandOptions {
   failOn: string;
   provider: string;
   model?: string;
+  fast?: boolean;
+  quality?: boolean;
   baseUrl?: string;
   workingDirectory?: string;
   dryRun?: boolean;
@@ -75,6 +77,7 @@ async function prepareOutDir(outDir: string): Promise<void> {
 
 export async function runCi(options: CiCommandOptions, deps: CiDependencies): Promise<CiReport> {
   const log = deps.log;
+  const mode = generationMode(options);
   const cwd = path.resolve(given(options.workingDirectory) ?? ".");
   const failOn = (given(options.failOn) ?? "errors") as FailOn;
   if (!FAIL_ON.includes(failOn)) throw new UserError(`--fail-on must be one of: ${FAIL_ON.join(", ")}.`);
@@ -106,6 +109,7 @@ export async function runCi(options: CiCommandOptions, deps: CiDependencies): Pr
     ...(fileInput.length ? {} : { base, head: given(options.head) ?? "HEAD" }),
     provider: options.provider,
     model: given(options.model) ?? "",
+    generationMode: mode,
     limits: { maxFiles, maxCostUsd: maxCost, maxTokens: maxTokens ?? null, maxAttempts, timeoutSeconds },
     budget: { exhausted: false, costKnown: false, spentUsd: null, tokens: { input: 0, output: 0 } },
     totals: computeTotals([]),
@@ -150,7 +154,10 @@ export async function runCi(options: CiCommandOptions, deps: CiDependencies): Pr
       return finish(report, failOn, files, write, redact);
     }
 
-    const provider = deps.createProvider(options.provider, { model: given(options.model), baseUrl: given(options.baseUrl) });
+    const provider = deps.createProvider(options.provider, {
+      mode, model: given(options.model), baseUrl: given(options.baseUrl),
+    });
+    report.generationMode = provider.generationMode ?? mode;
     report.model = provider.model;
     budget = new Budget(provider.model, maxCost, maxTokens);
     if (!budget.priced && maxTokens === undefined) {
@@ -261,6 +268,8 @@ export function registerCiCommand(program: Command, deps: Partial<CiDependencies
     .option("--out <dir>", "directory for report.json, summary.md, and tests/", "assertloom-report")
     .addOption(new Option("--fail-on <policy>", "exit non-zero on: never, errors (files that could not be processed), or tests (also any test not passing)").default("errors"))
     .addOption(new Option("--provider <name>", "LLM provider").choices(PROVIDERS).default("openai"))
+    .addOption(new Option("--fast", "disable extra generation reasoning on gpt-5.4-mini or gpt-6-luna").conflicts("quality"))
+    .addOption(new Option("--quality", "use adaptive generation reasoning on gpt-5.4-mini (default) or gpt-6-luna").conflicts("fast"))
     .option("--model <model>", "model name (default: $ASSERTLOOM_MODEL or the provider default)")
     .option("--base-url <url>", "server URL for --provider openai-compatible (default: $ASSERTLOOM_BASE_URL)")
     .option("--working-directory <dir>", "directory inside the repository to run in (default: current directory)")

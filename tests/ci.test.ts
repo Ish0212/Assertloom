@@ -526,10 +526,17 @@ describe("assertloom ci end to end (fake model, real Jest)", () => {
     const provider = new ScriptedProvider(r => fixtureGeneration(r.prompt), "gpt-5.4-mini");
     const out = path.join(await tempDir(), "report");
     const program = new Command().exitOverride();
-    registerCiCommand(program, { createProvider: () => provider, runTests: fakeRunner(["applies a discount"]), log: () => {} });
-    await program.parseAsync(["ci", "--files", "src/pricing.js", "--working-directory", repo, "--out", out], { from: "user" });
+    registerCiCommand(program, {
+      createProvider: (_name, options) => {
+        expect(options.mode).toBe("fast");
+        return provider;
+      },
+      runTests: fakeRunner(["applies a discount"]), log: () => {},
+    });
+    await program.parseAsync(["ci", "--fast", "--files", "src/pricing.js", "--working-directory", repo, "--out", out], { from: "user" });
     const report = JSON.parse(await readFile(path.join(out, "report.json"), "utf8")) as CiReport;
     expect(provider.requests).toHaveLength(1);
+    expect(report.generationMode).toBe("fast");
     expect(report.files[0]).toMatchObject({ repairRounds: 0, final: { failed: 1 }, review: [{ name: "applies a discount", finalStatus: "failed" }] });
     expect(await readFile(path.join(out, "summary.md"), "utf8")).toContain("Automatic repair can lock in buggy behavior");
     const preview = await readFile(path.join(out, "tests", "src", "pricing.test.preview.js"), "utf8");

@@ -24,8 +24,11 @@ export interface StructuredResponse<T> {
   usage: TokenUsage;
 }
 
+export type GenerationMode = "fast" | "quality";
+
 /** A model that returns JSON validated against a Zod schema. Implement this to add a provider. */
 export interface LLMProvider {
+  readonly generationMode?: GenerationMode;
   readonly name: string;
   readonly model: string;
   generateStructured<T>(request: StructuredRequest<T>): Promise<StructuredResponse<T>>;

@@ -18,26 +18,42 @@ function fakeFetch(status: number, body: unknown) {
   return { calls, fetchImpl };
 }
 
-it("scales reasoning to the number of targets only on the default OpenAI generation path", async () => {
+it("scales reasoning by mode and target count only for supported OpenAI generation requests", async () => {
   const { calls, fetchImpl } = fakeFetch(400, { error: { message: "test response" } });
   vi.stubGlobal("fetch", fetchImpl);
   try {
-    for (const [model, schemaName, targetCount] of [
+    for (const [model, schemaName, targetCount, mode] of [
+      [DEFAULT_OPENAI_MODEL, "assertloom_tests", 1, "fast"],
+      [DEFAULT_OPENAI_MODEL, "assertloom_tests", 7, "fast"],
+      [DEFAULT_OPENAI_MODEL, "assertloom_tests", 2, "quality"],
       [DEFAULT_OPENAI_MODEL, "assertloom_tests", 4],
       [DEFAULT_OPENAI_MODEL, "assertloom_tests", 5],
       [DEFAULT_OPENAI_MODEL, "assertloom_repairs"],
       [DEFAULT_OPENAI_MODEL, "assertloom_syntax_fixes"],
       ["other-model", "assertloom_tests"],
+      ["gpt-6-luna", "assertloom_tests", 1, "fast"],
+      ["gpt-6-luna", "assertloom_tests", 2, "quality"],
+      ["gpt-6-luna", "assertloom_tests", 5],
+      ["gpt-6-luna", "assertloom_repairs", 1, "fast"],
     ] as const) {
-      const provider = new OpenAIProvider(model, "test-key");
+      const provider = new OpenAIProvider(model, "test-key", mode);
       await expect(provider.generateStructured({ ...request, schemaName, targetCount })).rejects.toThrow(ProviderError);
     }
     const bodies = calls.map(c => JSON.parse(c.init.body as string));
-    expect(bodies.map(b => b.reasoning)).toEqual([{ effort: "medium" }, { effort: "low" }, undefined, undefined, undefined]);
+    expect(bodies.map(b => b.reasoning)).toEqual([
+      { effort: "none" }, { effort: "none" }, { effort: "medium" },
+      { effort: "medium" }, { effort: "low" }, undefined, undefined, undefined,
+      { effort: "none" }, { effort: "medium" }, { effort: "low" }, undefined,
+    ]);
     expect(bodies.every(b => b.max_output_tokens === request.maxOutputTokens)).toBe(true);
   } finally {
     vi.unstubAllGlobals();
   }
+});
+
+it("rejects explicit modes for providers and models without mode support", () => {
+  expect(() => createProvider("anthropic", { mode: "fast" })).toThrow(/require --provider openai/);
+  expect(() => createProvider("openai", { model: "other-model", mode: "quality" })).toThrow(/gpt-5.4-mini/);
 });
 
 describe("AnthropicProvider", () => {
