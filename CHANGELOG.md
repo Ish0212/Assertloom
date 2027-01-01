@@ -2,13 +2,21 @@
 
 All notable changes to Assertloom are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
-## 0.8.0 - Unreleased
+## 0.9.0 - Unreleased
+
+### Added
+
+- Choose `--fast` or `--quality` for generation and CI. Separate incremental caches by mode.
+- Compare both modes across GPT-6 Luna and GPT-5.4 mini with the [nine-package benchmark](bench/history/0.9.0-modes.md).
+- Show a redacted example of model usage and test outcomes in the [tracing guide](docs/tracing.md).
+- Demonstrate stateful class tests in the sample project.
 
 ### Changed
 
-- Give the generator a bounded checklist of conditions from the source and guidance on encoding, normalization, and validation order.
-- Retry up to 24 syntax-invalid cases in a single budgeted request before Jest runs. Keep valid cases first, validate corrections again, and report retry counts in CLI, CI and benchmark JSON.
-- Keep executed failures active for human review by default.
+- Use GPT-6 Luna in quality mode by default. Explicit model and provider choices still take precedence.
+- Guide generation with branch conditions, switch aliases, guard behavior and available bindings. Validate cached test bodies once.
+- Retry up to 24 syntax-invalid cases in one budgeted request before Jest runs. Revalidate corrections and report retry counts.
+- Run Jest by test path and reject generated tests that overwrite shared process methods. Human review remains the default for failures.
 
 ## 0.7.0 - 2026-12-31
 
