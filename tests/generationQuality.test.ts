@@ -280,9 +280,11 @@ it("counts truncated OpenAI retry usage once in both the report and shared budge
   }
 });
 
-it("blocks further spending if a failed request has no usage data", async () => {
+it("reserves the approved request amount if a failed request has no usage data", async () => {
   const provider = new FakeProvider(() => { throw new ProviderError("timeout"); });
   const budget = new Budget(provider.model, 1);
   await expect(generateTests({ source: await fixture(), provider, budget })).rejects.toThrow("timeout");
-  expect(budget.allows({ inputTokens: 1, outputTokens: 1 })).toBe(false);
+  expect(budget.usage).toEqual({ inputTokens: 0, outputTokens: 0 });
+  expect(budget.allows({ inputTokens: 1, outputTokens: 1 })).toBe(true);
+  expect(budget.allows({ inputTokens: 1, outputTokens: budget.maxTokens - 1 })).toBe(false);
 });

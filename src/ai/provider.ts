@@ -1,6 +1,6 @@
 import type { z } from "zod";
 import { UserError } from "../errors.js";
-import type { Budget } from "./pricing.js";
+import { promptTokens, type Budget } from "./pricing.js";
 
 export class ProviderError extends UserError {
   constructor(message: string, readonly usage?: TokenUsage) {
@@ -48,7 +48,7 @@ export async function requestStructured<T>(provider: LLMProvider, budget: Budget
     return response;
   } catch (error) {
     if (error instanceof ProviderError && error.usage) budget?.add(error.usage);
-    else budget?.markUsageUnknown();
+    else budget?.reserve({ inputTokens: promptTokens(request.system, request.prompt), outputTokens: request.maxOutputTokens });
     throw error;
   }
 }
