@@ -123,6 +123,9 @@ export async function runJest(options: RunOptions): Promise<RunResult> {
         setup.jestBin,
         "--config",
         await writeRunConfig(setup, files, runDir),
+        // The config already selects this single file. Avoid scanning the project's test list.
+        "--runTestsByPath",
+        testPath,
         "--runInBand",
         "--ci",
         "--no-watchman",

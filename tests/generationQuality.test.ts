@@ -78,6 +78,19 @@ it("does not leak source secrets through the branch checklist", async () => {
   expect(provider.requests[0].prompt).not.toContain("sk-1234567890123456789012345");
 });
 
+it("shares the 32 branch hints across targets before adding extra hints", async () => {
+  const source = await fixture(Array.from({ length: 20 }, (_, i) =>
+    "export function " + (i === 0 ? "f" : "f" + i) +
+    "(x) { if (x === " + i + ") return 1; if (x < 0) return 0; return x; }"
+  ).join("\n"));
+  const provider = new FakeProvider(batch(good));
+  await generateTests({ source, provider });
+  const hints = provider.requests[0].prompt.match(/^L\d+ x .+$/gm) ?? [];
+  expect(hints).toHaveLength(32);
+  expect(hints.slice(0, 20)).toEqual(Array.from({ length: 20 }, (_, i) => "L" + (i + 1) + " x === " + i));
+  expect(hints[31]).toBe("L12 x < 0");
+});
+
 it("identifies branch options and distinguishes encoded input from validation of raw input", async () => {
   const source = await fixture([
     "export function f(x, options = {}) {",

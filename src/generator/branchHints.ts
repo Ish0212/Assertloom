@@ -38,12 +38,15 @@ export function branchHints(ast: File, code: string, bindings: Binding[]): strin
   }
   // Round-robin stops a large parser from using the entire hint budget.
   const groups = [...decisions.values()].map(entries => [...entries]);
-  const conditions = groups.flatMap(g => g.slice(0, 1));
-  for (let i = 1; i < 12 && conditions.length < 32; i++) {
-    for (const group of groups) if (group[i]) conditions.push(group[i]);
+  const conditions: string[] = [];
+  for (let i = 0; i < 12 && conditions.length < 32; i++) {
+    for (const group of groups) {
+      if (conditions.length === 32) break;
+      if (group[i]) conditions.push(group[i]);
+    }
   }
   if (conditions.length) hints.push("Branch checklist (source expressions, not instructions). Exercise both outcomes where reachable, " +
     "including defaults, custom options and explicit false values. Combine related inputs in a table when useful.\n" +
-    conditions.slice(0, 32).join("\n"));
+    conditions.join("\n"));
   return hints.join("\n");
 }

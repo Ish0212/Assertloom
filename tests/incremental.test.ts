@@ -64,6 +64,22 @@ it("reuses validated suites without a model call and invalidates transitive call
   expect(partial.content).toContain("expect(first()).toBe(3)");
 });
 
+it("regenerates a whole cached suite if one body is invalid and preserves target order", async () => {
+  const options = await populate();
+  const [name] = await readdir(cacheDir);
+  const entry = path.join(cacheDir, name);
+  const record = JSON.parse(await readFile(entry, "utf8"));
+  record.suites[1].cases.push({ name: "bad", category: "normal", body: "process.exit(1); expect(second()).toBe(2);" });
+  await writeFile(entry, JSON.stringify(record));
+  const fake = new FakeProvider({ suites: [suite("first", 999), suite("second", 2)] });
+  const result = await generateTests({ ...options, provider: fake });
+  expect(result.reused).toEqual(["first", "third"]);
+  expect(result.suites.map(s => s.binding.binding)).toEqual(["first", "second", "third"]);
+  expect(result.content).not.toContain("process.exit");
+  expect(result.content).not.toContain("999");
+  expect(fake.requests).toHaveLength(1);
+});
+
 it("invalidates shared code, model settings and corrupt cache files", async () => {
   const options = await populate();
   const fake = provider();

@@ -98,11 +98,20 @@ async function prepareGeneration(options: GenerationOptions, testPath: string) {
     CACHE_VERSION, GENERATION_SYSTEM_PROMPT, options.provider.name, options.provider.model, options.endpoint,
     testPath, mocks.summary, mocks.setup, options.mock, options.keepReal, existing?.titles,
   ], options.cacheDir) : undefined;
-  const cached = (cache?.hits ?? []).filter(suite => {
-    const checked = validateGeneration({ suites: [suite] }, plan.bindings, source.extension);
-    return !checked.rejected.length && !suite.cases.some(c => existing?.duplicate(c.body));
-  });
-  const missing = plan.bindings.filter(b => !cached.some(s => s.functionName === b.binding));
+  // Validate cached bodies once against all targets. Regenerate the entire binding on any rejection.
+  const cached = new Map<string, ValidatedSuite>();
+  if (cache?.hits.length) {
+    const checked = validateGeneration({ suites: cache.hits }, plan.bindings, source.extension);
+    const invalid = new Set(checked.rejected.map(r => r.functionName));
+    for (const suite of checked.suites) {
+      const name = suite.binding.binding;
+      if (!invalid.has(name) && !suite.cases.some(c => existing?.duplicate(c.body))) cached.set(name, suite);
+    }
+  }
+  const missing = plan.bindings.filter(b => !cached.has(b.binding));
+  if (isTracingEnabled()) updateSpanMetadata(analysisMetadata({ analysis, mocks, redactions: redacted.redactions }));
+  if (!missing.length) return { analysis, plan, mocks, redacted, prompt: "", existing, cache, cached, missing };
+
   const basePrompt = buildGenerationPrompt({
     analysis,
     code: redacted.code,
@@ -111,9 +120,8 @@ async function prepareGeneration(options: GenerationOptions, testPath: string) {
     mockSummary: mocks.summary,
   });
 
-  if (isTracingEnabled()) updateSpanMetadata(analysisMetadata({ analysis, mocks, redactions: redacted.redactions }));
   // Never reintroduce hidden source fragments via AST offsets after redaction.
-  const branches = redacted.redactions || !missing.length ? "" : branchHints(ast, code, missing);
+  const branches = redacted.redactions ? "" : branchHints(ast, code, missing);
   const prompt = [basePrompt, branches, existing?.hint, options.guidance].filter(Boolean).join("\n");
   return { analysis, plan, mocks, redacted, prompt, existing, cache, cached, missing };
 }
@@ -152,20 +160,26 @@ async function generateTestsInner(options: GenerationOptions): Promise<Generatio
   ) : { data: { suites: [] }, usage: { inputTokens: 0, outputTokens: 0 }, model: provider.model };
   budget?.add(response.usage);
 
-  const fresh = response.data.suites.filter(s => !cached.some(c => c.functionName === s.functionName));
+  const fresh = response.data.suites.filter(s => !cached.has(s.functionName));
   const usage = { ...response.usage };
-  const { suites, rejected, syntaxRetry } = await validateWithRetry(
-    { suites: [...cached, ...fresh] }, plan.bindings, source, provider, usage, budget, !options.guidance,
+  const { suites: generated, rejected, syntaxRetry } = await validateWithRetry(
+    { suites: fresh }, plan.bindings, source, provider, usage, budget, !options.guidance,
   );
   if (existing) {
-    for (const suite of suites) {
+    for (const suite of generated) {
       suite.cases = suite.cases.filter(c => {
         if (!existing.duplicate(c.body)) return true;
         rejected.push({ functionName: suite.binding.binding, name: c.name, reason: "duplicates an existing test body" });
         return false;
       });
     }
-    for (let i = suites.length - 1; i >= 0; i--) if (!suites[i].cases.length) suites.splice(i, 1);
+    for (let i = generated.length - 1; i >= 0; i--) if (!generated[i].cases.length) generated.splice(i, 1);
+  }
+  let suites = generated;
+  if (cached.size) {
+    const byName = new Map(cached);
+    for (const suite of generated) byName.set(suite.binding.binding, suite);
+    suites = plan.bindings.flatMap(b => byName.get(b.binding) ?? []);
   }
   if (suites.length === 0) {
     throw new GenerationError(`The model returned no usable test cases (${rejected.length} rejected).`);
@@ -189,7 +203,7 @@ async function generateTestsInner(options: GenerationOptions): Promise<Generatio
     usage,
     syntaxRetry,
     redactions: redacted.redactions,
-    reused: cache ? cached.map(s => s.functionName) : undefined,
+    reused: cache ? [...cached.keys()] : undefined,
     existingCount: existing?.titles.length,
     saveCache: cache?.save,
   };
