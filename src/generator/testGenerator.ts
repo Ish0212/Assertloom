@@ -30,7 +30,7 @@ export class GenerationError extends UserError {}
 export class BudgetExceededError extends GenerationError {}
 
 // Bump when the acceptance policy changes. Earlier caches may contain auto-repaired assertions.
-const CACHE_VERSION = "0.9.0";
+const CACHE_VERSION = "0.10.0";
 const MAX_SOURCE_CHARS = 60_000;
 const MAX_OUTPUT_TOKENS = 32_000;
 
@@ -85,6 +85,7 @@ async function prepareGeneration(options: GenerationOptions, testPath: string) {
 
   const plan = planImports(analysis, targets, source.absolutePath, testPath);
   const mocks = await planMocks({
+    ast,
     analysis,
     sourcePath: source.absolutePath,
     testPath,
@@ -122,7 +123,7 @@ async function prepareGeneration(options: GenerationOptions, testPath: string) {
   });
 
   // Never reintroduce hidden source fragments via AST offsets after redaction.
-  const branches = redacted.redactions ? "" : branchHints(ast, code, missing);
+  const branches = redacted.redactions ? "" : branchHints(ast, code, missing, mocks.constructors);
   const delegation = mocks.real.some(m => m.source.startsWith("."))
     ? "Local dependency implementations are unavailable. Do not guess their defaults, coercion or validation. " +
       "Test argument shifting by comparing the short and explicit calls with equivalent arguments. " +

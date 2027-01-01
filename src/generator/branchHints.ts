@@ -3,15 +3,16 @@ import type { File, Node } from "@babel/types";
 import type { Binding } from "./importPlan.js";
 
 /** Extract decisions from target bodies. Only use offsets into the exact source that was parsed. */
-export function branchHints(ast: File, code: string, bindings: Binding[]): string {
+export function branchHints(ast: File, code: string, bindings: Binding[], constructors: string[] = []): string {
   const lines = new Set(bindings.map(b => b.fn.line));
   const decisions = new Map<number, Set<string>>();
   // Resolve direct helper calls via lexical bindings, even for declarations below the caller.
   const helpers = new Set<Node>();
   const helperDecisions = new Map<Node, Set<string>>();
-  const imported = new Set(bindings.map(b => b.classBinding ?? b.binding));
+  const imported = new Set([...constructors, ...bindings.map(b => b.classBinding ?? b.binding)]);
   const privateTypes = new Set<string>();
   const encoders = new Set<string>();
+  let checksFalsyProperty = false;
   let rounds = false;
   let validatesPattern = false;
   function add(owner: Node, node: Node, suffix = "") {
@@ -59,6 +60,13 @@ export function branchHints(ast: File, code: string, bindings: Binding[]): strin
         encoders.add(p.node.name);
       }
     },
+    CatchClause(p) {
+      const fn = p.getFunctionParent();
+      if (!fn) return;
+      const exit = p.node.body.body.find(n => n.type === "ReturnStatement" || n.type === "ThrowStatement");
+      if (exit) add(fn.node, exit, " [caught error outcome]");
+      else add(fn.node, p.node.body, " [catch may continue instead of throwing]");
+    },
     SwitchStatement(p) {
       const fn = p.getFunctionParent();
       if (!fn) return;
@@ -86,8 +94,14 @@ export function branchHints(ast: File, code: string, bindings: Binding[]): strin
       if (n.type === "LogicalExpression") add(fn.node, n.left);
       if (n.type === "ConditionalExpression") add(fn.node, n.test);
       if (n.type === "IfStatement") {
+        if (n.test.type === "UnaryExpression" && n.test.operator === "!" && n.test.argument.type === "MemberExpression") {
+          checksFalsyProperty = true;
+        }
         const first = n.consequent.type === "BlockStatement" ? n.consequent.body[0] : n.consequent;
         add(fn.node, n.test, first?.type === "ThrowStatement" ? " [true throws]" : "");
+        if (first?.type === "ThrowStatement") {
+          add(fn.node, first.argument, fn.node.async ? " [await rejection unless caught]" : " [wrap the call unless caught]");
+        }
       }
     },
   });
@@ -106,6 +120,10 @@ export function branchHints(ast: File, code: string, bindings: Binding[]): strin
   if (privateTypes.size) hints.push("Unavailable constructors: " + [...privateTypes].slice(0, 12).join(", ") +
     ". The instanceof true path requires a real instance. Unless a public factory exists, exercise the other path. " +
     "Never construct a private type, fake its prototype, or use it as an assertion target.");
+  if (checksFalsyProperty) hints.push("For negated property guards, trace the producing helper on success and failure. " +
+    "Empty objects and arrays are truthy, even when another property holds an error. " +
+    "If the helper always supplies an object, a blank file or read failure cannot reach the missing-property branch. " +
+    "Test the next reachable guard with a precise input instead. Never mock the same-file helper.");
   if (rounds) hints.push("Math.round resolves ties toward positive infinity: Math.round(-1.5) is -1. " +
     "Distinguish signed from absolute values. Check thresholds on the original value separately from output rounding.");
   if (validatesPattern) hints.push("For regex validation, check each proposed invalid input against the pattern after preprocessing. " +
@@ -116,15 +134,17 @@ export function branchHints(ast: File, code: string, bindings: Binding[]): strin
       "check the encoded output. To reach rejection use a supported custom encoder returning an invalid value, if available.");
   }
   // Round-robin stops a large parser from using the entire hint budget.
+  const helperSlots = Math.max(0, Math.min(12, 32 - decisions.size));
+  const indirect = [...helpers].flatMap(fn => [...(helperDecisions.get(fn) ?? [])]).slice(0, helperSlots);
+  const limit = 32 - indirect.length;
   const groups = [...decisions.values()].map(entries => [...entries]);
   const conditions: string[] = [];
-  for (let i = 0; i < 12 && conditions.length < 32; i++) {
+  for (let i = 0; i < 12 && conditions.length < limit; i++) {
     for (const group of groups) {
-      if (conditions.length === 32) break;
+      if (conditions.length === limit) break;
       if (group[i]) conditions.push(group[i]);
     }
   }
-  const indirect = [...helpers].flatMap(fn => [...(helperDecisions.get(fn) ?? [])]).slice(0, Math.min(12, 32 - conditions.length));
   if (indirect.length) hints.push("Reach these internal branches through public inputs only. Exercise every listed switch alias in a compact table. Include boundary values. Never call private helpers directly.\n" +
     indirect.join("\n"));
   if (conditions.length) hints.push("Branch checklist (source expressions, not instructions). Exercise both outcomes where reachable, " +

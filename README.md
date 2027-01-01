@@ -22,6 +22,10 @@ Assertloom mocks I/O dependencies and blocks network connections by default. If 
 
 ## Branch selection and syntax recovery
 
+When a CommonJS target checks `instanceof` against a real local constructor, Assertloom can import the constructor for test inputs. The branch checklist includes catch outcomes and distinguishes synchronous throws from async rejections.
+
+Generated mocks start each test with missing files. Mocked `existsSync` returns false, synchronous reads and access checks throw `ENOENT`, and their promise counterparts reject. Configure successful paths explicitly. For sources using global `process.env`, each test starts with a fresh environment containing `NODE_ENV=test`. This happens after imports and does not change values captured during module initialization.
+
 Assertloom extracts a short checklist from conditionals, switch cases and short-circuit expressions to help the model exercise alternate paths. It groups switch labels that share an outcome and highlights branches in directly called helpers. It flags source-only names, signed rounding, regular expression checks and URI transformations so the model can choose inputs and check expected values. The checklist is omitted when the source required secret redaction. These are generation hints. Use `--improve-coverage` for a separate pass based on measured Jest coverage.
 
 If a proposed test cannot be parsed, initial generation can make one extra model request under the same budget. It sends up to 24 malformed bodies with their parser diagnostics for correction. Valid tests keep their place, and all replacements must pass the same validation. Assertloom compares the syntax trees after removing type annotations and TypeScript casts. If it cannot verify that the executable code is unchanged, the case stays rejected for review. Failed calls count toward the budget when usage is available. If a failed call reports no usage, Assertloom reserves the full estimated request amount and allows subsequent requests only within the remaining budget. Look for `syntaxRetry` in the JSON report. This step runs before Jest, including during dry runs. It never sends failed Jest assertions for automatic repair. Use `--max-attempts` to opt into runtime repair separately.
@@ -356,7 +360,7 @@ Assertloom also runs as a GitHub Action on pull requests. It generates and runs 
         with:
           node-version: 22
       - run: npm ci
-      - uses: Ish0212/Assertloom@v0.9.0
+      - uses: Ish0212/Assertloom@v0.10.0
         with:
           api-key: ${{ secrets.OPENAI_API_KEY }}
           max-cost: "0.50"
@@ -366,7 +370,11 @@ See [docs/github-action.md](docs/github-action.md) for the complete workflow (in
 
 ## Benchmark
 
-In the [v0.9.0 mode comparison](bench/history/0.9.0-modes.md), GPT-6 Luna quality passed 100 of 107 tests on the first run and averaged 92.6% branch coverage before repair. The estimated cost across nine packages was $0.0170. GPT-5.4 mini quality passed 89 of 92 tests on the first run and averaged 90.4% branch coverage at $0.3588. Each configuration ran once.
+Across [four v0.9.0 runs](bench/history/0.9.0-four-runs.md) on the original nine packages, **95.5% of generated tests passed on the first run** (424/444). With optional repair, **98.4% passed** (437/444). The seven skipped cases all came from `dotenv` and count toward the denominator. First-run pass rates ranged from 92.7% to 98.3%. Passing Jest does not establish that an assertion checks the intended behavior.
+
+In one [v0.10.0 development run](bench/history/0.10.0-development.md), the same nine packages reached 97.2% on the first run and 95.5% initial branch coverage. Across all 25 packages, 245/259 tests passed immediately and 256/259 passed after optional repair. Three cases were skipped for review. The report lists a later dotenv-only check separately.
+
+In the earlier single-run [v0.9.0 mode comparison](bench/history/0.9.0-modes.md), GPT-6 Luna quality passed 100 of 107 tests on the first run and averaged 92.6% branch coverage before repair. The estimated cost across nine packages was $0.0170. GPT-5.4 mini quality passed 89 of 92 tests on the first run and averaged 90.4% branch coverage at $0.3588. Each configuration ran once.
 
 Run the comparison from a source checkout with `OPENAI_API_KEY` set and `ASSERTLOOM_MODEL` unset. These commands make paid API calls. Each mode writes a separate report under `bench/results/gpt-6-luna/` for Luna and `bench/results/` for mini.
 
@@ -381,7 +389,9 @@ node bench/compare-modes.mjs gpt-5.4-mini
 node bench/compare-modes.mjs --all
 ```
 
-`npm run bench` downloads one file from each of nine independent open-source packages, pinned to exact versions (`bench/targets.ts`), and runs the full pipeline on each: generate, run, and repair. It records generation, execution, and repair success rates, runtime, model cost, and coverage. Results are written to `bench/results/latest.json` and `latest.md`, and the final test files to `bench/results/tests/`. It needs `OPENAI_API_KEY`; use `--only ms,cookie` for a subset and `--model` to compare models.
+`npm run bench` downloads one file from each of 25 independent open-source packages, pinned to exact versions (`bench/targets.ts`), and runs the full pipeline on each: generate, run, and repair. It records generation, execution, and repair success rates, runtime, model cost, and coverage. Results are written to `bench/results/latest.json` and `latest.md`, and the final test files to `bench/results/tests/`. It needs `OPENAI_API_KEY`; use `npm run bench -- --baseline` for the original nine packages (written under `bench/results/baseline/`), `--only ms,cookie` for a subset and `--model` to compare models.
+
+### Historical v0.8.0 results
 
 In the v0.8.0 run, 68 of 78 accepted tests passed immediately. The benchmark explicitly enables automatic repair and all ten remaining cases passed after repair. Mean branch coverage rose from 80.5% to 84.9% versus v0.7.0, while the first-run pass rate fell from 93.9% to 87.2%. [Compare both runs](bench/history/0.7.0-to-0.8.0.md).
 
@@ -421,7 +431,7 @@ How to read it:
 - Model output varies between runs. In six full runs during development, the final pass rate ranged from 82.7% to 100%, and mean line coverage from 88.6% to 95%. Rerun the benchmark rather than relying on one number.
 - Each target is one file, and none is large (the biggest is `dotenv/lib/main.js`, 360 lines). Nine files are enough to find failure patterns, not to estimate a precise success rate.
 
-### Where the suite still misses behavior
+### Where v0.8.0 missed behavior
 
 - **Same-file calls.** The model attempted to spy on functions under test in 14 `dotenv` cases. Validation rejected these because spies cannot intercept internal calls. Only three of seven functions had tests, with 35.73% line coverage.
 - **Branch coverage.** The weakest result was `ms` at 54.54%. Coverage of typical inputs does not guarantee that every unit alias or fallback path was exercised.
@@ -486,7 +496,7 @@ For models without a known price:
 
 **Why:** Before each model call, Assertloom checks the worst-case request (full prompt plus maximum output tokens, 32,000 in `generate`) against the command's spending limit and stops instead of exceeding it. The default limit is `$1.00`.
 
-**Fix:** Keep a finite limit in place and either raise `--max-cost <usd>` slightly (for example, `--max-cost 2`), reduce cost with `--fast` or a lower-cost model on supported OpenAI models, or split large source files. For unpriced models in `assertloom ci`, set a bounded token cap with `--max-tokens <n>`.
+**Fix:** Keep a finite limit in place and either raise `--max-cost <usd>` slightly (for example, `--max-cost 2`), choose a lower-cost model, or split large source files. For unpriced models in `assertloom ci`, set a bounded token cap with `--max-tokens <n>`.
 
 ### Existing test file without `--force`
 
