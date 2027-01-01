@@ -165,6 +165,11 @@ export function checkBody(
       if (global && (name === "eval" || name === "Function")) problem ??= `uses ${name}`;
       if (global && name === "process") {
         if (member === null) problem ??= "uses process directly";
+        else if (isMember(parent) && (
+          (path.parentPath.parent.type === "AssignmentExpression" && path.parentPath.parent.left === parent) ||
+          path.parentPath.parent.type === "UpdateExpression" ||
+          (path.parentPath.parent.type === "UnaryExpression" && path.parentPath.parent.operator === "delete")
+        )) problem ??= "modifies process." + member;
         else if (!SAFE_PROCESS_PROPERTIES.has(member ?? "") && !SAFE_PROCESS_METHODS.has(member ?? "")) {
           problem ??= called ? `calls process.${member ?? "[…]"}()` : `uses process.${member ?? "[…]"}`;
         }

@@ -5,6 +5,8 @@ import type { FileAnalysis, FunctionInfo } from "../types/index.js";
 const BODY_RULES = `- Call target functions only through the binding names listed. They are already imported; Assertloom writes the imports, describe blocks, and it() wrappers.
 - For a class method listed as \`Class.method\`, create an instance with \`new Class(...)\` (using the constructor signature given) and call the method on that instance; call static methods directly on the class (\`Class.method(...)\`). Never mock or spy on the class itself.
 - Do not write import or require statements, describe/it/test wrappers, or jest.mock calls.
+- Only listed test bindings are in scope. Source imports and private constructors are unavailable unless explicitly listed. Never use jest.spyOn or mock same-file functions. Use real inputs and listed dependency mocks.
+- Trace each input from the public entry point. Check guards before helper calls, especially empty versus malformed input. Verify rounding and option overloads before computing expected values. Keep assertions specific.
 - Follow transformations before asserting errors. Trace normalization, escaping, encoding and defaults before checking which inputs can reach a throw. Keep independent error paths in separate tests.
 - In JavaScript files use plain JavaScript, including mocks. Never use TypeScript casts, non-null assertions or type annotations. Escape newlines and quotes in string literals.
 - Assert the behavior of the source as written. Work out expected values by reading the code; never guess. If you cannot be sure of an exact value, assert something you can verify (type, length, ordering, a relationship between outputs).
@@ -48,6 +50,15 @@ export interface GenerationPromptInput {
   bindings: Binding[];
   testFileName: string;
   mockSummary?: string;
+}
+
+function processGuidance(code: string): string {
+  if (!/\bprocess\s*\.\s*(cwd|env)\b/.test(code)) return "";
+  return "Keep process methods intact across tests. Never replace process.cwd or process.env. " +
+    "Use path.resolve with the real cwd when available, and pass explicit paths and fresh environment objects through options. " +
+    "Avoid global state. Use finally to restore any changed environment keys. For multi-step flows, configure every dependency reached, " +
+    "including helpers' dependencies. Prefer simple deterministic success, fallback and early validation paths. " +
+    "Never assign to source internals or invent module namespace objects.\n";
 }
 
 function mocksSection(mockSummary: string | undefined): string {
@@ -94,7 +105,7 @@ Test file: \`${testFileName}\` (${language}, Jest globals available)
 
 Target functions (use these binding names exactly):
 ${targets}
-${mocksSection(mockSummary)}
+${mocksSection(mockSummary)}${processGuidance(code)}
 Source of \`${analysis.file}\`:
 \`\`\`${language}
 ${code}
@@ -140,7 +151,7 @@ ${t.body}
   return `Repair attempt ${input.attempt}: ${input.targets.length} generated test${input.targets.length === 1 ? "" : "s"} in the tests for \`${input.analysis.file}\` failed.
 
 ${failures}
-${mocksSection(input.mockSummary)}
+${mocksSection(input.mockSummary)}${processGuidance(input.code)}
 Source of \`${input.analysis.file}\` (read-only):
 \`\`\`${language}
 ${input.code}

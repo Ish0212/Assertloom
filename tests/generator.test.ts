@@ -161,6 +161,13 @@ describe("checkBody", () => {
     expect(checkBody(body, ".ts")).toHaveProperty("error");
   });
 
+  it("rejects replacing shared process methods while preserving reads and local variables", () => {
+    for (const write of ["process.cwd = jest.fn()", "delete process['cwd']", "process.pid++", "process.env = {}"]) {
+      expect(checkBody(write + "; expect(1).toBe(1);", ".js")).toMatchObject({ error: expect.stringContaining("modifies process.") });
+    }
+    expect(checkBody("const process = {}; process.cwd = 2; expect(process.cwd).toBe(2);", ".js")).toEqual({ async: false });
+  });
+
   it("allows TypeScript syntax in TS files", () => {
     expect(checkBody("expect(() => add('1' as any, 2)).not.toThrow();", ".ts")).toEqual({ async: false });
     expect(checkBody("expect(resolve(process.cwd())).toBe(process.cwd());", ".js")).toEqual({ async: false });

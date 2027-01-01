@@ -78,6 +78,65 @@ it("does not leak source secrets through the branch checklist", async () => {
   expect(provider.requests[0].prompt).not.toContain("sk-1234567890123456789012345");
 });
 
+it("adds process isolation guidance only to relevant sources", async () => {
+  const provider = new FakeProvider(batch(good));
+  await generateTests({ source: await fixture(), provider });
+  await generateTests({ source: await fixture("export function f(x) { return process.cwd() || x; }"), provider });
+  expect(provider.requests[0].prompt).not.toContain("Never replace process.cwd");
+  expect(provider.requests[1].prompt).toContain("Never replace process.cwd");
+});
+
+it("distinguishes guards from helper paths and groups switch aliases", async () => {
+  const source = await fixture([
+    "const normalize = x => x < 0 ? -x : x;",
+    "export function f(x) {",
+    "  if (x === '') { throw new Error('empty'); }",
+    "  return convert(normalize(x));",
+    "}",
+    "function convert(x) {",
+    "  switch (x) { case 1: case 2: return 1; case 3: return 3; default: return 0; }",
+    "}",
+    "function unrelated(x) { if (x > 50) return 1; }",
+  ].join("\n"));
+  const provider = new FakeProvider(batch(good));
+  await generateTests({ source, provider });
+  const { prompt } = provider.requests[0];
+  expect(prompt).toContain("L3 x === '' [true throws]");
+  expect(prompt).toContain("L1 x < 0");
+  expect(prompt).toContain("L7 2 [case]");
+  expect(prompt).toContain("L7 3 [case]");
+  expect(prompt).not.toContain("L7 1 [case]");
+  expect(prompt).not.toContain("L9 x > 50");
+});
+
+it("does not suggest private branches when a parameter shadows the helper", async () => {
+  const source = await fixture([
+    "function convert(x) { if (x === 42) return 1; }",
+    "export function f(x, convert = y => y) { return convert(x); }",
+  ].join("\n"));
+  const provider = new FakeProvider(batch(good));
+  await generateTests({ source, provider });
+  expect(provider.requests[0].prompt).not.toContain("L1 x === 42");
+});
+
+it("keeps helper decisions inside the shared hint budget and redaction boundary", async () => {
+  const functions = Array.from({ length: 31 }, (_, i) =>
+    "export function " + (i ? "f" + i : "f") + "(x) { if (x < " + i + ") return 0; return helper(x); }"
+  );
+  const code = functions.join("\n") + "\nfunction helper(x) { if (x > 90) return 2; if (x > 80) return 1; return x; }";
+  const provider = new FakeProvider(batch(good));
+  await generateTests({ source: await fixture(code), provider });
+  const prompt = provider.requests[0].prompt;
+  expect(prompt.match(/^L\d+ x .+$/gm)).toHaveLength(32);
+  expect(prompt).toContain("L32 x > 90");
+  expect(prompt).not.toContain("L32 x > 80");
+
+  const secret = "sk-1234567890123456789012345";
+  await generateTests({ source: await fixture(code.replace("x > 90", "x === '" + secret + "'")), provider });
+  expect(provider.requests[1].prompt).not.toContain(secret);
+  expect(provider.requests[1].prompt).not.toContain("L32 ");
+});
+
 it("shares the 32 branch hints across targets before adding extra hints", async () => {
   const source = await fixture(Array.from({ length: 20 }, (_, i) =>
     "export function " + (i === 0 ? "f" : "f" + i) +
