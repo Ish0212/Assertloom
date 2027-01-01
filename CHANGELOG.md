@@ -10,6 +10,7 @@ All notable changes to Assertloom are documented here. The format follows [Keep 
 - Compare both modes across GPT-6 Luna and GPT-5.4 mini with the [nine-package benchmark](bench/history/0.9.0-modes.md).
 - Show a redacted example of model usage and test outcomes in the [tracing guide](docs/tracing.md).
 - Demonstrate stateful class tests in the sample project.
+- Add a troubleshooting section to `README.md` covering missing provider API keys, `--max-cost` budget limits, existing test files without `--force`, and unsupported file extensions.
 
 ### Changed
 
