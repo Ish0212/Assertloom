@@ -20,6 +20,32 @@ The trace includes the provider, model, file extension and a hash of the file ba
 
 The CLI prints the trace ID at the end of the run. When it writes a JSON report with `--report`, the ID appears under `tracing.traceId`.
 
+### Redacted example
+
+In this fictional run, the model returned a valid response and all three tests passed. These are selected metadata fields grouped by span name. The surrounding JSON is for illustration.
+
+```json
+{
+  "llm.generate": {
+    "model": "claude-sonnet-4-6",
+    "tokens.input": 1000,
+    "tokens.output": 200,
+    "tokens.total": 1200,
+    "cost.usd.estimated": 0.006,
+    "response.valid": true
+  },
+  "assertloom.run_tests.initial": {
+    "status": "passed",
+    "tests.total": 3,
+    "tests.passed": 3,
+    "tests.failed": 0,
+    "tests.skipped": 0
+  }
+}
+```
+
+The cost estimate covers this one model call. A repair call would have its own usage on a separate `llm.repair` span.
+
 ## What tracing excludes
 
 Tracing does not change the request to your chosen model provider. Assertloom disables automatic model instrumentation and span input/output capture. It exports only its own spans for the current run. Trace payloads exclude source code, prompts, generated tests, failure messages, stack traces, file paths and function names. The traceroot API key authenticates the request to the configured host.
