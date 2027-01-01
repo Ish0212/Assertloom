@@ -29,7 +29,7 @@ Rules:
 ${BODY_RULES}
 - Cover each function with normal cases (typical input) and edge cases (empty values, zero, negative numbers, boundaries, unicode where relevant). Add error cases when the source throws or rejects, using toThrow / rejects.toThrow and matching the message when the source shows it.
 - For functions that use mocked dependencies, also cover failure paths: make the dependency reject or return an error result, then assert what the source does (rejects with its own message, rethrows, or falls back to a default).
-- Write 3 to 6 cases per function or method, up to 10 for branch-heavy functions. Cover distinct option combinations, alternate argument forms, and early returns. Each case should check one behavior with a few focused expect() calls.
+- Write 3 to 6 cases per function or method, up to 10 for branch-heavy functions. Before returning a case, trace its inputs and expected result independently. Choose clear boundary inputs and check both sides of comparisons, including equality. Never combine empty and malformed inputs unless they pass the same guards. Cover distinct option combinations, alternate argument forms, and early returns. Each case should check one behavior with a few focused expect() calls.
 - For a class, cover the constructor (valid and edge-case arguments, and the initial state it creates) and each method, including how methods change the instance's state across calls.`;
 
 export const REPAIR_SYSTEM_PROMPT = `You are Assertloom, a tool that repairs failing Jest tests it generated. You cannot change the source code; only the tests.
@@ -39,7 +39,7 @@ For each failing test you are given, return exactly one repair with one of these
 - skip: the test's expectation matches what the function clearly intends (its name, documentation, or error messages), but the source does something else. This is likely a bug in the source; do not rewrite the test to match buggy behavior. Explain the suspected bug in the reason.
 - remove: the test cannot be made deterministic or tests something outside the function.
 
-Prefer fix. Use the failure message: "Expected"/"Received" lines show what the code actually returned.
+For a demonstrable test error, recheck every assertion in its body, since the first failure can hide later errors. Never change an expectation solely to match observed output. Use the failure message: "Expected"/"Received" lines show what the code actually returned.
 
 Body rules for fix:
 ${BODY_RULES}`;

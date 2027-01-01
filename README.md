@@ -22,7 +22,7 @@ Assertloom mocks I/O dependencies and blocks network connections by default. If 
 
 ## Branch selection and syntax recovery
 
-Assertloom extracts a short checklist from conditionals, switch cases and short-circuit expressions to help the model exercise alternate paths. It also checks for URI encoders and decoders and asks the model to follow the order of transformations before predicting validation errors. The checklist is omitted when the source required secret redaction. These are generation hints. Use `--improve-coverage` for a separate pass based on measured Jest coverage.
+Assertloom extracts a short checklist from conditionals, switch cases and short-circuit expressions to help the model exercise alternate paths. It groups switch labels that share an outcome and highlights branches in directly called helpers. It flags source-only names, signed rounding, regular expression checks and URI transformations so the model can choose inputs and check expected values. The checklist is omitted when the source required secret redaction. These are generation hints. Use `--improve-coverage` for a separate pass based on measured Jest coverage.
 
 If a proposed test cannot be parsed, initial generation can make one extra model request under the same budget. It sends up to 24 malformed bodies with their parser diagnostics for correction. Valid tests keep their place, and all replacements must pass the same validation. Look for `syntaxRetry` in the JSON report. This step runs before Jest, including during dry runs. It never sends failed Jest assertions for automatic repair. Use `--max-attempts` to opt into runtime repair separately.
 
@@ -141,7 +141,7 @@ npx assertloom generate examples/math.ts --model gpt-5.4  # pick a model
 
 From a source checkout, use `npm run dev -- generate ...` instead of `npx assertloom generate ...`.
 
-The default model is `gpt-5.4-mini`. Override it with `--model` or `ASSERTLOOM_MODEL`.
+When generating test suites with the default OpenAI model (`gpt-5.4-mini`), Assertloom requests medium reasoning effort for up to four targets and low effort for larger batches to leave room for test bodies. This can increase latency and billed output tokens. The existing spending limit still applies. These requests have a five-minute timeout and no automatic retries. Repair calls and syntax retries keep the provider default. Override the model with `--model` or `ASSERTLOOM_MODEL`.
 
 Other providers are selected with `--provider`:
 

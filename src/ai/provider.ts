@@ -9,6 +9,8 @@ export interface StructuredRequest<T> {
   schema: z.ZodType<T>;
   schemaName: string;
   maxOutputTokens: number;
+  /** Number of requested suites sharing the output budget during generation. */
+  targetCount?: number;
 }
 
 export interface TokenUsage {

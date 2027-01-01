@@ -1,8 +1,9 @@
 import http from "node:http";
 import type { AddressInfo } from "node:net";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { AnthropicProvider, createProvider, OpenAICompatibleProvider, ProviderError } from "../src/ai/index.js";
+import { DEFAULT_OPENAI_MODEL, OpenAIProvider } from "../src/ai/openai.js";
 import { estimateCost, priceFor } from "../src/ai/pricing.js";
 
 const Schema = z.object({ answer: z.string(), score: z.number() });
@@ -16,6 +17,28 @@ function fakeFetch(status: number, body: unknown) {
   }) as unknown as typeof fetch;
   return { calls, fetchImpl };
 }
+
+it("scales reasoning to the number of targets only on the default OpenAI generation path", async () => {
+  const { calls, fetchImpl } = fakeFetch(400, { error: { message: "test response" } });
+  vi.stubGlobal("fetch", fetchImpl);
+  try {
+    for (const [model, schemaName, targetCount] of [
+      [DEFAULT_OPENAI_MODEL, "assertloom_tests", 4],
+      [DEFAULT_OPENAI_MODEL, "assertloom_tests", 5],
+      [DEFAULT_OPENAI_MODEL, "assertloom_repairs"],
+      [DEFAULT_OPENAI_MODEL, "assertloom_syntax_fixes"],
+      ["other-model", "assertloom_tests"],
+    ] as const) {
+      const provider = new OpenAIProvider(model, "test-key");
+      await expect(provider.generateStructured({ ...request, schemaName, targetCount })).rejects.toThrow(ProviderError);
+    }
+    const bodies = calls.map(c => JSON.parse(c.init.body as string));
+    expect(bodies.map(b => b.reasoning)).toEqual([{ effort: "medium" }, { effort: "low" }, undefined, undefined, undefined]);
+    expect(bodies.every(b => b.max_output_tokens === request.maxOutputTokens)).toBe(true);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
 
 describe("AnthropicProvider", () => {
   it("requests schema-constrained JSON and returns the parsed result with usage", async () => {

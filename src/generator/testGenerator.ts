@@ -122,7 +122,19 @@ async function prepareGeneration(options: GenerationOptions, testPath: string) {
 
   // Never reintroduce hidden source fragments via AST offsets after redaction.
   const branches = redacted.redactions ? "" : branchHints(ast, code, missing);
-  const prompt = [basePrompt, branches, existing?.hint, options.guidance].filter(Boolean).join("\n");
+  const delegation = mocks.real.some(m => m.source.startsWith("."))
+    ? "Local dependency implementations are unavailable. Do not guess their defaults, coercion or validation. " +
+      "Test argument shifting by comparing the short and explicit calls with equivalent arguments. " +
+      "Use a separate simple baseline case with an exact answer. For overloads check non-null and equality of the two calls, without assuming a particular hidden default. " +
+      "Do not repeat an uncertain expected value across cases or instantiate unlisted classes."
+    : "";
+  const breadth = missing.length > 1
+    ? "Return a suite for every listed target (" + missing.length + "). " +
+      (missing.length <= 32 ? "Include all of these in order: " + missing.map(b => b.binding).join(", ") + ". " : "") +
+      "Cover each with concise independent cases. For complex flows exercise early guards, then use real " +
+      "helper logic with mocked dependencies for success or fallback. Do not spend the whole response on the first targets."
+    : "";
+  const prompt = [basePrompt, branches, delegation, breadth, existing?.hint, options.guidance].filter(Boolean).join("\n");
   return { analysis, plan, mocks, redacted, prompt, existing, cache, cached, missing };
 }
 
@@ -155,6 +167,7 @@ async function generateTestsInner(options: GenerationOptions): Promise<Generatio
       prompt,
       schema: GenerationSchema,
       schemaName: "assertloom_tests",
+      targetCount: missing.length,
       maxOutputTokens: MAX_OUTPUT_TOKENS,
     }),
   ) : { data: { suites: [] }, usage: { inputTokens: 0, outputTokens: 0 }, model: provider.model };

@@ -59,6 +59,8 @@ it("reuses validated suites without a model call and invalidates transitive call
   const fresh = new FakeProvider({ suites: [suite("first", 3), suite("third", 3)] });
   const partial = await generateTests({ ...options, provider: fresh });
   expect(partial.reused).toEqual(["second"]);
+  expect(fresh.requests[0].prompt).toContain("every listed target (2)");
+  expect(fresh.requests[0].targetCount).toBe(2);
   expect(fresh.requests[0].prompt).not.toContain("- `second`:");
   expect(partial.content).toContain("expect(second()).toBe(2)");
   expect(partial.content).toContain("expect(first()).toBe(3)");

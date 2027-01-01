@@ -103,10 +103,79 @@ it("distinguishes guards from helper paths and groups switch aliases", async () 
   const { prompt } = provider.requests[0];
   expect(prompt).toContain("L3 x === '' [true throws]");
   expect(prompt).toContain("L1 x < 0");
-  expect(prompt).toContain("L7 2 [case]");
+  expect(prompt).toContain("L7 2 [case] also test aliases: 1");
   expect(prompt).toContain("L7 3 [case]");
   expect(prompt).not.toContain("L7 1 [case]");
   expect(prompt).not.toContain("L9 x > 50");
+});
+
+it("keeps switch aliases local to their arm, including across a default arm", async () => {
+  const source = await fixture([
+    "export function f(x) {",
+    "  switch (x) {",
+    "    case 'first': case 'a': return 1;",
+    "    case 'other': default: return 0;",
+    "    case 'next': case 'b': return 2;",
+    "  }",
+    "}",
+  ].join("\n"));
+  const provider = new FakeProvider(batch(good));
+  await generateTests({ source, provider });
+  const hints = provider.requests[0].prompt.split("\n").filter(line => line.includes("[case]"));
+  expect(hints).toEqual([
+    "L3 'a' [case] also test aliases: \"first\"",
+    "L5 'b' [case] also test aliases: \"next\"",
+  ]);
+});
+
+it("suggests equivalent calls for real local dependencies without sending their code", async () => {
+  await writeFile(path.join(dir, "helper.js"), "export const helper = x => x + 123456;");
+  const source = await fixture("import { helper } from './helper.js'; export function f(x) { return helper(x); }");
+  const provider = new FakeProvider(batch(good));
+  await generateTests({ source, provider });
+  expect(provider.requests[0].prompt).toContain("equivalent arguments");
+  expect(provider.requests[0].prompt).not.toContain("123456");
+  await generateTests({ source, provider, mock: ["./helper.js"] });
+  expect(provider.requests[1].prompt).not.toContain("equivalent arguments");
+});
+
+it("distinguishes private instanceof constructors from built-in types", async () => {
+  const source = await fixture([
+    "class Hidden {}",
+    "export function f(x) { return x instanceof Hidden || x instanceof Date; }",
+  ].join("\n"));
+  const provider = new FakeProvider(batch(good));
+  await generateTests({ source, provider });
+  expect(provider.requests[0].prompt).toContain("Unavailable constructors: Hidden.");
+});
+
+it("names unavailable CommonJS export objects without excluding real test bindings", async () => {
+  const provider = new FakeProvider(batch(good));
+  const source = await fixture([
+    "function f(x) { return x; }",
+    "const api = { f };",
+    "module.exports = api;",
+  ].join("\n"));
+  await generateTests({ source, provider });
+  expect(provider.requests[0].prompt).toContain("api is a source-only name");
+  const single = await fixture("function f(x) { return x; }\nmodule.exports = f;");
+  await generateTests({ source: single, provider });
+  expect(provider.requests[1].prompt).not.toContain("f is a source-only name");
+});
+
+it("explains signed rounding and regex checks without evaluating the source", async () => {
+  const source = await fixture([
+    "const pattern = /^[a-z]+$/;",
+    "export function f(x) { return pattern.test(x) ? Math.round(-1.5) : 0; }",
+  ].join("\n"));
+  const provider = new FakeProvider(batch(good));
+  await generateTests({ source, provider });
+  expect(provider.requests[0].prompt).toContain("Math.round(-1.5) is -1");
+  expect(provider.requests[0].prompt).toContain("may still match");
+  const shadow = await fixture("export function f(Math, obj) { return obj.test() ? Math.round(1) : 0; }");
+  await generateTests({ source: shadow, provider });
+  expect(provider.requests[1].prompt).not.toContain("Math.round(-1.5)");
+  expect(provider.requests[1].prompt).not.toContain("may still match");
 });
 
 it("does not suggest private branches when a parameter shadows the helper", async () => {

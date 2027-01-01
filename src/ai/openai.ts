@@ -24,8 +24,14 @@ export class OpenAIProvider implements LLMProvider {
   async generateStructured<T>(request: StructuredRequest<T>): Promise<StructuredResponse<T>> {
     let response;
     try {
+      const checkExpectations = this.model === DEFAULT_OPENAI_MODEL && request.schemaName === "assertloom_tests";
+      // Reasoning tokens share the output limit with every generated suite.
+      const effort = (request.targetCount ?? 1) > 4 ? "low" : "medium";
       response = await this.client.responses.parse({
         model: this.model,
+        // Give the default model time to check expected values before emitting assertions.
+        // Keep repairs, syntax retries and other models on their provider defaults.
+        ...(checkExpectations ? { reasoning: { effort } } : {}),
         input: [
           { role: "system", content: request.system },
           { role: "user", content: request.prompt },
@@ -33,7 +39,7 @@ export class OpenAIProvider implements LLMProvider {
         text: { format: zodTextFormat(request.schema, request.schemaName) },
         max_output_tokens: request.maxOutputTokens,
         store: false,
-      });
+      }, checkExpectations ? { timeout: 300_000 } : undefined);
     } catch (error) {
       if (error instanceof OpenAI.APIError) {
         throw new ProviderError(`OpenAI request failed (${error.status ?? "no status"}): ${error.message}`);
