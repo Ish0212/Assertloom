@@ -2,6 +2,14 @@
 
 All notable changes to Assertloom are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## 0.7.0 - Unreleased
+
+### Changed
+
+- Generated failures stay active for human review by default in the CLI and GitHub Action. To restore the previous automatic repair behavior, pass `--max-attempts 3` or set the action input `max-attempts: "3"`.
+- Review guidance and initial failures remain visible in reports after optional repairs. Generation skips cache writes for suites with initial failures.
+- Refresh the package listing and document how to distinguish incorrect test expectations from implementation defects.
+
 ## 0.6.0 - 2026-12-31
 
 ### Added

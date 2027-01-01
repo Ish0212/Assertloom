@@ -6,13 +6,38 @@
 [![Node](https://img.shields.io/node/v/assertloom)](package.json)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-Assertloom is an open-source CLI that reads a JavaScript or TypeScript file, generates Jest unit tests for it, runs them, repairs the ones that fail, and reports coverage. It doesn't assume generated tests are correct. Every test is run before it is kept.
+**Generate, run, and repair Jest tests for JavaScript and TypeScript.** Assertloom can also find missed branches, check whether your tests catch small changes to the code, and reuse passing tests when you edit a file.
 
-![Terminal recording: npx assertloom generate src/rates.js mocks fetch, generates 8 tests, runs them with the network blocked, and saves them with 100% coverage](docs/demo.svg)
+## Quick start
+
+Use Node.js 22 or newer. For the default provider, set `OPENAI_API_KEY` in your environment. Assertloom includes Jest.
+
+```bash
+npx assertloom@latest generate src/utils.ts
+```
+
+Assertloom mocks I/O dependencies and blocks network connections by default. If a generated test fails, Assertloom leaves it active in the preview and asks you to review it.
+
+> **Automatic repair can lock in buggy behavior.** A failing test shows that the implementation and the expectation disagree. Check the intended behavior before changing either one. [How to review failures](#repairing-failing-tests).
+
+## Generation options
+
+| Goal | Add this flag to `generate` |
+| --- | --- |
+| Generate more tests for missed lines and branches | `--improve-coverage` |
+| Check whether tests catch changes like `>=` becoming `>` | `--mutate` |
+| Reuse passing cases for unchanged functions | `--incremental` |
+| Consider handwritten tests and filter duplicate bodies | `--existing` |
+
+```bash
+npx assertloom@latest generate src/utils.ts --incremental --improve-coverage --mutate --max-mutants 3 --report results.json
+```
+
+The extra passes share the command's model budget. Mutation testing runs Jest several times. [See the benchmark](#benchmark) or [use Assertloom in pull requests](#github-action).
+
+![Terminal recording: npx assertloom generate src/rates.js mocks fetch, generates 8 tests, runs them with the network blocked, and saves them with 100% coverage](https://raw.githubusercontent.com/Ish0212/Assertloom/main/docs/demo.svg)
 
 <sub>A real session on [`examples/sample-project`](examples/sample-project/README.md), recorded with `scripts/record-demo.mjs` (pauses for the model shortened to 2 seconds). The raw recording is in `docs/demo.cast` and plays with `asciinema play docs/demo.cast`.</sub>
-
-> **Status: 0.6.0.** `analyze` statically extracts functions, dependencies, and how each import is used. `generate` writes Jest tests for every exported function, mocks the dependencies that do I/O (packages, databases, the file system, `fetch`), runs the tests with network access blocked, and repairs failing tests in up to three rounds within a spending limit. `run` reports pass/fail counts and coverage for any test file. `ci` and the [GitHub Action](#github-action) do all of this for the files a pull request changes. On 9 files from 9 open-source packages, all 73 kept tests pass and mean line coverage goes from 0% to 88.6%, for $0.07 in total ([benchmark](#benchmark)).
 
 ## Incremental generation and existing tests
 
@@ -41,7 +66,7 @@ Survivors trigger at most one additional model call under the same budget. The n
 
 ## Install
 
-Assertloom needs Node.js 22 or newer and, for `generate`, an [OpenAI API key](https://platform.openai.com/api-keys).
+For a project-local install with the default provider, use Node.js 22 or newer and an [OpenAI API key](https://platform.openai.com/api-keys).
 
 ```bash
 npm install --save-dev assertloom
@@ -136,7 +161,7 @@ How it works:
 3. The model receives the source file, the function signatures, the exact names to call them by, and a description of the mocks. It returns structured test cases (name, category, body) validated with Zod, not a whole file.
 4. Each case is checked before it is kept: it must parse, use an `expect(...)` matcher, and must not use `import`, `require`, `jest.mock`, `jest.requireActual` and similar module-loading calls, `process` methods that affect the test run (`exit`, `chdir`, ...), `module.exports`, or its own `describe`/`it`. It also must not stub or spy on the functions under test: calls inside the source file bypass spies, so only dependencies can be controlled. Assertloom rejects obvious tautologies and adds `expect.hasAssertions()` so Jest fails a case that executes no assertions. Rejected cases are listed with the reason.
 5. Assertloom writes the mocks, imports, and `describe`/`it` blocks itself, parses the finished file, and saves it as `<name>.test.preview.<ext>` next to the source. Jest's default pattern ignores that name, because the tests have not been run yet.
-6. Assertloom runs the preview with Jest. If every test passes, it is saved as `<name>.test.<ext>` and the preview is deleted. If any fail, Assertloom tries to repair them (see below), and keeps the preview for review if failures remain. Use `--no-run` to skip running and repairing.
+6. Assertloom runs the preview with Jest. If every test passes, it is saved as `<name>.test.<ext>` and the preview is deleted. If any fail, Assertloom keeps the preview for review by default. Use `--no-run` to skip running and repairing.
 
 If the destination test file already exists, Assertloom prints a unified diff of the changes before overwriting it. Files it did not generate are never overwritten without `--force`.
 
@@ -217,11 +242,25 @@ Current limitations:
 
 ## Repairing failing tests
 
-![Terminal replay: generate runs Jest (24 passed, 2 failed), one repair round fixes both, then 26 passed at 100% line coverage](docs/demo-repair.gif)
+### Is the test wrong or is the code wrong?
+
+Check a requirement, a trusted example, or a previously approved test. Reproduce the failure with the smallest input you can. For example, suppose an account must belong to someone aged 18 or older.
+
+- If the implementation rejects someone aged exactly 18, a test expecting acceptance points to a boundary bug. Keep the assertion and fix the code.
+- If the generated test expects rejection at 18, correct the test. Also check its fixtures, mocks, and missing `await` calls.
+- If the rule is unclear, ask the owner of the requirement. Leave the failure visible until someone confirms the intended result.
+
+By default, `generate` exits unsuccessfully and leaves the original failure active in the preview. It makes no repair request. Use `--report result.json` for the affected test names, failure categories, and review guidance. CI lists the same cases in its summary. Set `--fail-on tests` to make unresolved failures block CI. The default `errors` policy only blocks processing errors.
+
+### Optional automatic repair
+
+Set `--max-attempts 1` to `3` on `generate` or `ci` to opt in. An automatic repair can change the expected result, skip a test, or remove it. Compare the changes to the requirement even if every test now passes. The review list preserves the original failures and their final status. The replay and benchmark below used automatic repair.
+
+![Terminal replay: generate runs Jest (24 passed, 2 failed), one repair round fixes both, then 26 passed at 100% line coverage](https://raw.githubusercontent.com/Ish0212/Assertloom/main/docs/demo-repair.gif)
 
 Asciinema-style replay of the documented `examples/strings.ts` run below (24/26 on the first run, one repair round, 26/26, 100% lines); raw cast in `docs/demo-repair.cast`, generated by `scripts/make-repair-gif.py`.
 
-When generated tests fail, `generate` sends the model the failing test bodies, a trimmed failure message for each, and the source file marked read-only. It then reruns Jest. For each failing test, the model chooses one of three actions:
+With automatic repair enabled, `generate` sends the model the failing test bodies, a trimmed failure message for each, and the source file marked read-only. It then reruns Jest. For each failing test, the model chooses one of three actions:
 
 - **fix**: replace the test body, for example to correct a wrong expected value or a missing `await`. The new body goes through the same checks as a generated one.
 - **skip**: the test looks right and the source looks wrong. The test is kept as `it.skip` with a comment explaining the suspected bug, so a real bug is not hidden by changing the assertion.
@@ -238,7 +277,7 @@ Limits:
 
 Use `--report <file>` to save JSON with the results of the first run, every repair round (requested changes, rejected proposals, before/after counts, token usage), and the final run.
 
-`fixtures/repair/` holds a documented set of intentionally failing tests (wrong values, a misspelled function name, a missing `await`, a real bug in the source, and a `fetch` mock the test never configured), with the repairs a model would propose. Assertloom's test suite runs that scenario through real Jest.
+`fixtures/repair/` holds a documented set of intentionally failing tests (wrong values, an invalid method call, a missing `await`, a real bug in the source, and a `fetch` mock the test never configured), with the repairs a model would propose. Assertloom's test suite runs that scenario through real Jest.
 
 ## Tracing with traceroot
 
@@ -280,7 +319,7 @@ How the runner works:
 
 ## GitHub Action
 
-Assertloom also runs as a GitHub Action on pull requests. It generates, runs, and repairs tests for the changed JavaScript and TypeScript files under one shared spending limit, writes a job summary, and uploads the generated tests and a JSON report as an artifact. It never commits, pushes, or comments.
+Assertloom also runs as a GitHub Action on pull requests. It generates and runs tests for the changed JavaScript and TypeScript files under one shared spending limit, writes a job summary, and uploads the generated tests and a JSON report as an artifact. It never commits, pushes, or comments.
 
 ```yaml
       - uses: actions/checkout@v5
@@ -291,7 +330,7 @@ Assertloom also runs as a GitHub Action on pull requests. It generates, runs, an
         with:
           node-version: 22
       - run: npm ci
-      - uses: Ish0212/Assertloom@v0.2.0
+      - uses: Ish0212/Assertloom@v0.7.0
         with:
           api-key: ${{ secrets.OPENAI_API_KEY }}
           max-cost: "0.50"
@@ -360,9 +399,9 @@ assertloom --help
 | Command | Description |
 | --- | --- |
 | `assertloom analyze <file> [--json]` | Statically analyze functions, parameters, imports, and dependencies |
-| `assertloom generate <file> [--provider] [--model] [--base-url] [--out] [--dry-run] [--no-run] [--no-repair] [--max-attempts] [--report] [--mock] [--keep-real] [--allow-network] [--max-cost] [--force] [--trace] [--trace-host]` | Generate Jest tests for exported functions with dependencies mocked, run and repair them, and keep them if they pass |
+| `assertloom generate <file> [--provider] [--model] [--base-url] [--out] [--dry-run] [--no-run] [--no-repair] [--max-attempts] [--report] [--mock] [--keep-real] [--allow-network] [--max-cost] [--force] [--trace] [--trace-host]` | Generate Jest tests for exported functions with dependencies mocked, run them, and flag failures for review |
 | `assertloom run <testFile> [--source] [--timeout] [--allow-network] [--json]` | Run a test file with Jest and report results and coverage |
-| `assertloom ci [--base] [--head] [--files] [--include] [--exclude] [--max-files] [--max-cost] [--max-tokens] [--max-attempts] [--timeout] [--out] [--fail-on] [--dry-run]` | Generate, run, and repair tests for changed files under one shared budget; write `report.json`, `summary.md`, and test previews (used by the [GitHub Action](docs/github-action.md)) |
+| `assertloom ci [--base] [--head] [--files] [--include] [--exclude] [--max-files] [--max-cost] [--max-tokens] [--max-attempts] [--timeout] [--out] [--fail-on] [--dry-run]` | Generate and run tests for changed files under one shared budget; write `report.json`, `summary.md`, and test previews (used by the [GitHub Action](docs/github-action.md)) |
 | `assertloom help [command]` | Show help |
 
 Supported extensions: `.ts`, `.tsx`, `.mts`, `.cts`, `.js`, `.jsx`, `.mjs`, `.cjs`. Missing files, directories, unsupported extensions, existing `*.test.*`/`*.spec.*` files, and files over 1 MB are rejected with exit code 1.

@@ -8,6 +8,7 @@ import { UserError } from "../../errors.js";
 import { generateTests, testPathFor, TestFileExistsError, writeTestFile, type GenerationResult } from "../../generator/index.js";
 import { improveMutations } from "../../generator/mutations.js";
 import { improveCoverage } from "../../generator/strengthen.js";
+import { REPAIR_WARNING, reviewFailures } from "../../repair/review.js";
 import { MAX_REPAIR_ATTEMPTS, repairTests, summarize, type RepairResult, type StopReason } from "../../repair/index.js";
 import { runJest, type RunResult } from "../../runner/index.js";
 import { formatCoverage, printRunResult } from "../report.js";
@@ -134,7 +135,7 @@ function buildReport(file: string, generation: GenerationResult, run: RunResult,
 export function registerGenerateCommand(program: Command): void {
   program
     .command("generate")
-    .description("Generate Jest tests for a source file, run them, and keep them if they pass")
+    .description("Generate and run Jest tests, leaving failures active for human review")
     .argument("<file>", "path to a JavaScript or TypeScript source file")
     .addOption(new Option("--provider <name>", "LLM provider").choices(PROVIDERS).default("openai"))
     .option("--model <model>", "model name (default: $ASSERTLOOM_MODEL or the provider default)")
@@ -148,7 +149,7 @@ export function registerGenerateCommand(program: Command): void {
     .option("--improve-coverage", "try one extra generation pass for uncovered lines and branches")
     .option("--no-run", "write the preview file without running it")
     .option("--no-repair", "do not try to repair failing tests")
-    .option("--max-attempts <n>", `repair rounds, 0-${MAX_REPAIR_ATTEMPTS}`, String(MAX_REPAIR_ATTEMPTS))
+    .option("--max-attempts <n>", "opt into 1-3 automatic repair rounds (0 keeps failures for review)", "0")
     .option("--report <file>", "write before/after results of every run and repair round as JSON")
     .option("--mock <module>", "mock this import even if Assertloom would keep it real (repeatable)", collect, [])
     .option("--keep-real <module>", "do not mock this import (repeatable)", collect, [])
@@ -205,7 +206,7 @@ async function runGenerate(
     language: source.language,
     dryRun: !!options.dryRun,
     run: options.run,
-    repair: options.repair,
+    repair: options.repair && maxAttempts > 0,
     maxAttempts,
     maxCostUsd: maxCost,
     allowNetwork: !!options.allowNetwork,
@@ -260,7 +261,12 @@ async function runGenerate(
   let content = result.content;
   let repair: RepairResult | undefined;
 
-  if (run.status === "failed" && options.repair) {
+  const firstRun = run;
+  if (firstRun.status === "failed") {
+    console.warn("Human review required. " + REPAIR_WARNING);
+    for (const item of reviewFailures(firstRun)) console.warn("  " + item.suite + " / " + item.name + ": " + item.check);
+  }
+  if (run.status === "failed" && options.repair && maxAttempts > 0) {
     repair = await repairTests({
       provider,
       analysis: result.analysis,
@@ -299,7 +305,8 @@ async function runGenerate(
   if (coveragePass?.added && run.coverage) console.log("Coverage: " + formatCoverage(run.coverage));
   if (options.report) {
     await writeFile(options.report, JSON.stringify({
-      ...report, reused: result.reused, existingCount: result.existingCount, coveragePass, mutation, final: summarize(run), sourceUnchanged: state.sourceUnchanged,
+      ...report, reviewRequired: firstRun.failed > 0, review: reviewFailures(firstRun, run),
+      reused: result.reused, existingCount: result.existingCount, coveragePass, mutation, final: summarize(run), sourceUnchanged: state.sourceUnchanged,
       costUsd: budget.spentUsd ?? null, totalUsage: budget.usage,
     }, null, 2));
     console.log(`  Report written to ${relative(path.resolve(options.report))}`);
@@ -320,7 +327,7 @@ async function runGenerate(
     return run.status === "error" ? "error" : "partial";
   }
 
-  if (result.saveCache && state.sourceUnchanged && run.passed > 0) {
+  if (result.saveCache && firstRun.failed === 0 && state.sourceUnchanged && run.passed > 0) {
     await result.saveCache(state.suites);
   }
 

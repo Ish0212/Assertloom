@@ -29,7 +29,7 @@ Or run all three with `npm run generate`.
 
 ## What you should see
 
-`generate` analyzes the file, mocks dependencies, asks the model for tests, runs them with network access blocked, repairs failures, and saves the file when everything passes:
+`generate` analyzes the file, mocks dependencies, asks the model for tests, runs them with network access blocked, flags failures for review, and saves the file when everything passes:
 
 ```
 Generating tests for src/rates.js with openai (gpt-5.4-mini)...
@@ -43,7 +43,7 @@ Generating tests for src/rates.js with openai (gpt-5.4-mini)...
 Tests saved to src/rates.test.js
 ```
 
-Model output varies, so your counts will differ. Some runs need a repair round, and a test that still fails after three rounds is kept as `it.skip` with the reason as a comment. In our runs, each file cost less than one cent and reached 100% line coverage.
+Model output varies, so your counts will differ. Review failures against the requirements. To opt into automatic repair, add `--max-attempts 3`. Remaining failures may then be skipped. In our runs, each file cost less than one cent and reached 100% line coverage.
 
 Run the saved tests again at any time:
 

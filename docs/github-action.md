@@ -1,6 +1,6 @@
 # GitHub Action
 
-The Assertloom action generates Jest tests for the JavaScript and TypeScript files a pull request changes. It runs them, repairs failing tests, and uploads the results for review: the generated tests, a JSON report, and a Markdown summary that also appears on the workflow run page.
+The Assertloom action generates Jest tests for the JavaScript and TypeScript files a pull request changes. It leaves failures active for human review by default and uploads the results for review: the generated tests, a JSON report, and a Markdown summary that also appears on the workflow run page.
 
 It never commits, pushes, comments, opens pull requests, or changes repository settings. Generated tests are previews: you read them in the artifact and decide what to keep.
 
@@ -62,7 +62,7 @@ jobs:
       # Generated tests import your code, so its dependencies must be installed.
       - run: npm ci
 
-      - uses: Ish0212/Assertloom@v0.2.0 # or pin a full commit SHA
+      - uses: Ish0212/Assertloom@v0.7.0 # or pin a full commit SHA
         with:
           api-key: ${{ secrets.OPENAI_API_KEY }}
           files: ${{ inputs.files }}
@@ -78,7 +78,7 @@ Requirements: Node.js 22 or newer on the runner (the action checks and stops wit
 
 ### Pinning
 
-`Ish0212/Assertloom@v0.2.0` runs the action as released in that tag, and the action installs exactly `assertloom@0.2.0` from npm. It never installs a range or `latest`. For the strongest guarantee against a moved tag, pin the commit SHA of the release instead: `Ish0212/Assertloom@<40-character SHA> # v0.2.0`.
+`Ish0212/Assertloom@v0.7.0` runs the action as released in that tag, and the action installs exactly `assertloom@0.7.0` from npm. It never installs a range or `latest`. For the strongest guarantee against a moved tag, pin the commit SHA of the release instead: `Ish0212/Assertloom@<40-character SHA> # v0.7.0`.
 
 ## Secrets
 
@@ -91,7 +91,7 @@ The provider key is passed explicitly with `api-key`. The action never reads sec
 For Anthropic:
 
 ```yaml
-      - uses: Ish0212/Assertloom@v0.2.0
+      - uses: Ish0212/Assertloom@v0.7.0
         with:
           provider: anthropic
           api-key: ${{ secrets.ANTHROPIC_API_KEY }}
@@ -100,7 +100,7 @@ For Anthropic:
 For an OpenAI-compatible server (OpenRouter, a self-hosted vLLM, and so on), a model and a token limit are required because these models have no known price:
 
 ```yaml
-      - uses: Ish0212/Assertloom@v0.2.0
+      - uses: Ish0212/Assertloom@v0.7.0
         with:
           provider: openai-compatible
           base-url: https://openrouter.ai/api/v1
@@ -133,7 +133,7 @@ How the key is handled:
 | `max-files` | `10` | Process at most this many files |
 | `max-cost` | `1` | Spending limit in US dollars for the whole run |
 | `max-tokens` | | Shared token limit for the whole run; required for models without a known price |
-| `max-attempts` | `3` | Repair rounds per file, 0 to 3 |
+| `max-attempts` | `0` | Leave failures active for review. Use 1 to 3 for automatic repair. |
 | `timeout` | `120` | Seconds allowed for each test run |
 | `fail-on` | `errors` | `never`, `errors`, or `tests` ([details](#failure-policy-and-exit-behavior)) |
 | `working-directory` | `.` | Directory inside the repository to run in |
@@ -226,7 +226,7 @@ It contains no source files, environment files, `node_modules`, or secrets. To u
 ```jsonc
 {
   "schemaVersion": 1,
-  "assertloom": "0.2.0",
+  "assertloom": "0.7.0",
   "mode": "pull-request",            // or "files"
   "provider": "openai", "model": "gpt-5.4-mini",
   "limits": { "maxFiles": 10, "maxCostUsd": 1, "maxTokens": null, "maxAttempts": 3, "timeoutSeconds": 120 },
@@ -248,6 +248,8 @@ It contains no source files, environment files, `node_modules`, or secrets. To u
   ]
 }
 ```
+
+Automatic repair can lock in buggy behavior. Check the original failures in each file's `review` list against the requirements, even for tests that pass after repair.
 
 `repaired` counts tests that failed on the first run and pass at the end. Tests skipped as suspected source bugs (`flaggedAsSourceBugs`), tests skipped after repair gave up (`gaveUp`), and tests removed by repair (`removed`) are counted separately and never as repairs.
 
@@ -301,9 +303,9 @@ This summary came from running the action's command on the consumer fixture in t
 The action runs `assertloom ci`, which you can also run yourself from a repository checkout:
 
 ```bash
-npx assertloom@0.2.0 ci --base origin/main --max-cost 0.25         # files changed since origin/main
-npx assertloom@0.2.0 ci --files "src/price.ts" --out /tmp/assertloom
-npx assertloom@0.2.0 ci --base origin/main --dry-run                # which files would be processed; no key needed
+npx assertloom@0.7.0 ci --base origin/main --max-cost 0.25         # files changed since origin/main
+npx assertloom@0.7.0 ci --files "src/price.ts" --out /tmp/assertloom
+npx assertloom@0.7.0 ci --base origin/main --dry-run                # which files would be processed; no key needed
 ```
 
 Results go to `assertloom-report/` by default (`--out` to change it). Assertloom only writes into an empty directory or one holding a previous report. Run `assertloom ci --help` for every option; each input above has a matching flag.

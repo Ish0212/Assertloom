@@ -79,7 +79,7 @@ export async function runCi(options: CiCommandOptions, deps: CiDependencies): Pr
   const failOn = (given(options.failOn) ?? "errors") as FailOn;
   if (!FAIL_ON.includes(failOn)) throw new UserError(`--fail-on must be one of: ${FAIL_ON.join(", ")}.`);
   const maxFiles = wholeNumber(given(options.maxFiles) ?? String(DEFAULT_CI_MAX_FILES), "--max-files", 1, 1000);
-  const maxAttempts = wholeNumber(given(options.maxAttempts) ?? String(MAX_REPAIR_ATTEMPTS), "--max-attempts", 0, MAX_REPAIR_ATTEMPTS);
+  const maxAttempts = wholeNumber(given(options.maxAttempts) ?? "0", "--max-attempts", 0, MAX_REPAIR_ATTEMPTS);
   const timeoutSeconds = wholeNumber(given(options.timeout) ?? "120", "--timeout", 1, MAX_TIMEOUT_SECONDS);
   const maxCost = Number(given(options.maxCost) ?? DEFAULT_CI_MAX_COST_USD);
   if (!Number.isFinite(maxCost) || maxCost <= 0) throw new UserError("--max-cost must be a positive number of US dollars.");
@@ -246,7 +246,7 @@ async function writeGithubOutputs(file: string, report: CiReport, outDir: string
 export function registerCiCommand(program: Command, deps: Partial<CiDependencies> = {}): void {
   program
     .command("ci")
-    .description("Generate, run, and repair tests for JavaScript/TypeScript files changed in a pull request; write a report and test previews")
+    .description("Generate and run tests for changed JS/TS files and flag failures for human review")
     .option("--base <commit>", "base commit of the pull request; files changed on --head since it are selected")
     .option("--head <commit>", "head commit (default: HEAD)")
     .option("--files <list>", "newline-separated files to process instead of a diff (for manual runs)")
@@ -256,7 +256,7 @@ export function registerCiCommand(program: Command, deps: Partial<CiDependencies
     .option("--max-files <n>", "process at most this many files", String(DEFAULT_CI_MAX_FILES))
     .option("--max-cost <usd>", "spending limit in US dollars for the whole run, shared by all files and repair rounds", String(DEFAULT_CI_MAX_COST_USD))
     .option("--max-tokens <n>", "shared token limit for models without a known price (required for them)")
-    .option("--max-attempts <n>", `repair rounds per file, 0-${MAX_REPAIR_ATTEMPTS}`, String(MAX_REPAIR_ATTEMPTS))
+    .option("--max-attempts <n>", "opt into 1-3 automatic repair rounds per file (0 keeps failures for review)", "0")
     .option("--timeout <seconds>", "time limit for each test run", "120")
     .option("--out <dir>", "directory for report.json, summary.md, and tests/", "assertloom-report")
     .addOption(new Option("--fail-on <policy>", "exit non-zero on: never, errors (files that could not be processed), or tests (also any test not passing)").default("errors"))

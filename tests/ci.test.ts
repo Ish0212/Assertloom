@@ -500,7 +500,23 @@ describe("summary and policy", () => {
 });
 
 describe("assertloom ci end to end (fake model, real Jest)", () => {
-  it("runs the same command the action runs on a pull-request-style change", async () => {
+  it("keeps failures active by default and flags them for human review", async () => {
+    const provider = new ScriptedProvider(r => fixtureGeneration(r.prompt), "gpt-5.4-mini");
+    const out = path.join(await tempDir(), "report");
+    const program = new Command().exitOverride();
+    registerCiCommand(program, { createProvider: () => provider, runTests: fakeRunner(["applies a discount"]), log: () => {} });
+    await program.parseAsync(["ci", "--files", "src/pricing.js", "--working-directory", repo, "--out", out], { from: "user" });
+    const report = JSON.parse(await readFile(path.join(out, "report.json"), "utf8")) as CiReport;
+    expect(provider.requests).toHaveLength(1);
+    expect(report.files[0]).toMatchObject({ repairRounds: 0, final: { failed: 1 }, review: [{ name: "applies a discount", finalStatus: "failed" }] });
+    expect(await readFile(path.join(out, "summary.md"), "utf8")).toContain("Automatic repair can lock in buggy behavior");
+    const preview = await readFile(path.join(out, "tests", "src", "pricing.test.preview.js"), "utf8");
+    expect(preview).toContain("toBe(91)");
+    expect(preview).not.toContain("it.skip");
+    expect(evaluatePolicy("tests", report.files).failed).toBe(true);
+  });
+
+  it("repairs on explicit opt-in and preserves the review flag", async () => {
     const provider = new ScriptedProvider((r) => (isRepair(r) ? fixtureRepair() : fixtureGeneration(r.prompt)), "gpt-5.4-mini");
     const out = path.join(await tempDir(), "report");
     const githubOutput = path.join(out, "..", "github-output.txt");
@@ -510,13 +526,14 @@ describe("assertloom ci end to end (fake model, real Jest)", () => {
     const before = git(repo, "rev-parse", "HEAD");
 
     await program.parseAsync(
-      ["ci", "--base", shas.base, "--working-directory", repo, "--out", out, "--github-output", githubOutput, "--github-summary", githubSummary],
+      ["ci", "--max-attempts", "3", "--base", shas.base, "--working-directory", repo, "--out", out, "--github-output", githubOutput, "--github-summary", githubSummary],
       { from: "user" },
     );
 
     const report = JSON.parse(await readFile(path.join(out, "report.json"), "utf8")) as CiReport;
     const byPath = Object.fromEntries(report.files.map((f) => [f.path, f]));
     expect(report.mode).toBe("pull-request");
+    expect(byPath["src/pricing.js"].review).toMatchObject([{ finalStatus: "passed" }]);
     expect(byPath["src/pricing.js"]).toMatchObject({ status: "processed", repaired: 1, initial: { failed: 1 }, final: { status: "passed", passed: 3, failed: 0 } });
     expect(byPath[UNUSUAL_NAME]).toMatchObject({ status: "processed", final: { status: "passed", passed: 1 } });
     expect(byPath["src/text/slug helper.js"]).toMatchObject({ status: "processed", from: "src/slug.js", final: { status: "passed" } });

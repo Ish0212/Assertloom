@@ -1,3 +1,4 @@
+import { REPAIR_WARNING } from "../repair/review.js";
 import { formatUsd } from "../ai/pricing.js";
 import { redactSecrets } from "../ai/redact.js";
 import type { FileReport } from "./run.js";
@@ -176,6 +177,15 @@ export function renderSummary(report: CiReport): string {
     "",
   );
 
+  const reviews = report.files.flatMap(f => (f.review ?? []).map(item => ({ file: f.path, ...item })));
+  if (reviews.length) {
+    lines.push("### Human review required", "", REPAIR_WARNING, "",
+      "| File | Suite | Test | Initial failure | Final status | What to check |", "| --- | --- | --- | --- | --- | --- |");
+    for (const r of reviews) {
+      lines.push("| " + [r.file, r.suite, r.name, r.category, r.finalStatus, r.check].map(cell).join(" | ") + " |");
+    }
+    lines.push("");
+  }
   const evaluated = report.files.filter((f) => f.status !== "skipped" || f.generated > 0);
   if (evaluated.length) {
     lines.push(
