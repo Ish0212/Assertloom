@@ -10,7 +10,7 @@
 
 ## Quick start
 
-Use Node.js 22 or newer. For the default provider, set `OPENAI_API_KEY` in your environment. Assertloom includes Jest.
+Use Node.js 22 or newer. Set `OPENAI_API_KEY` in your environment to use the default GPT-6 Luna model in quality mode. Assertloom includes Jest.
 
 ```bash
 npx assertloom@latest generate src/utils.ts
@@ -143,7 +143,7 @@ From a source checkout, use `npm run dev -- generate ...` instead of `npx assert
 
 ### Choosing a generation mode
 
-Choose one mode for `generate` or `ci` with OpenAI `gpt-5.4-mini` (default model) or `gpt-6-luna`.
+Choose one mode for `generate` or `ci` with OpenAI `gpt-6-luna` (default model) or `gpt-5.4-mini`.
 
 | Flag | Generation behavior |
 | --- | --- |
@@ -153,7 +153,7 @@ Choose one mode for `generate` or `ci` with OpenAI `gpt-5.4-mini` (default model
 ```bash
 npx assertloom generate examples/math.ts --fast --dry-run
 npx assertloom generate examples/math.ts --quality
-npx assertloom generate examples/math.ts --model gpt-6-luna --quality
+npx assertloom generate examples/math.ts --model gpt-5.4-mini --quality
 npx assertloom ci --files examples/math.ts --fast
 ```
 
@@ -167,7 +167,7 @@ Other providers are selected with `--provider`:
 
 | Provider | Key | Default model | Notes |
 | --- | --- | --- | --- |
-| `openai` (default) | `OPENAI_API_KEY` | `gpt-5.4-mini` | |
+| `openai` (default) | `OPENAI_API_KEY` | `gpt-6-luna` | |
 | `anthropic` | `ANTHROPIC_API_KEY` | `claude-haiku-5-5` | Uses structured JSON output |
 | `openai-compatible` | `ASSERTLOOM_API_KEY` (optional) | none; `--model` is required | Any server with the OpenAI Chat Completions API and JSON-schema output: Ollama, LM Studio, vLLM, OpenRouter. Set the URL with `--base-url` or `ASSERTLOOM_BASE_URL`. |
 
@@ -356,7 +356,7 @@ Assertloom also runs as a GitHub Action on pull requests. It generates and runs 
         with:
           node-version: 22
       - run: npm ci
-      - uses: Ish0212/Assertloom@v0.8.0
+      - uses: Ish0212/Assertloom@v0.9.0
         with:
           api-key: ${{ secrets.OPENAI_API_KEY }}
           max-cost: "0.50"
@@ -366,17 +366,18 @@ See [docs/github-action.md](docs/github-action.md) for the complete workflow (in
 
 ## Benchmark
 
-Run the same pinned packages in both modes from a source checkout. Each run makes paid API calls and writes its own results under `bench/results/fast/` or `bench/results/quality/`. The comparison checks that both runs used matching targets, model, platform and per-file spending limit.
+In the [v0.9.0 mode comparison](bench/history/0.9.0-modes.md), GPT-6 Luna quality passed 100 of 107 tests on the first run and averaged 92.6% branch coverage before repair. The estimated cost across nine packages was $0.0170. GPT-5.4 mini quality passed 89 of 92 tests on the first run and averaged 90.4% branch coverage at $0.3588. Each configuration ran once.
+
+Run the comparison from a source checkout with `OPENAI_API_KEY` set and `ASSERTLOOM_MODEL` unset. These commands make paid API calls. Each mode writes a separate report under `bench/results/gpt-6-luna/` for Luna and `bench/results/` for mini.
 
 ```bash
 npm run bench -- --fast
 npm run bench -- --quality
 node bench/compare-modes.mjs
 
-# Keep Luna results separately under bench/results/gpt-6-luna/
-npm run bench -- --model gpt-6-luna --fast
-npm run bench -- --model gpt-6-luna --quality
-node bench/compare-modes.mjs gpt-6-luna
+npm run bench -- --model gpt-5.4-mini --fast
+npm run bench -- --model gpt-5.4-mini --quality
+node bench/compare-modes.mjs gpt-5.4-mini
 node bench/compare-modes.mjs --all
 ```
 

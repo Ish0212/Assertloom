@@ -18,6 +18,20 @@ function fakeFetch(status: number, body: unknown) {
   return { calls, fetchImpl };
 }
 
+it("uses GPT-6 Luna quality by default and honors model and mode overrides", () => {
+  vi.stubEnv("OPENAI_API_KEY", "test-key");
+  vi.stubEnv("ASSERTLOOM_MODEL", undefined);
+  try {
+    expect(createProvider("openai")).toMatchObject({ model: "gpt-6-luna", generationMode: "quality" });
+    expect(createProvider("openai", { mode: "fast" })).toMatchObject({ model: "gpt-6-luna", generationMode: "fast" });
+    vi.stubEnv("ASSERTLOOM_MODEL", "gpt-5.4-mini");
+    expect(createProvider("openai")).toMatchObject({ model: "gpt-5.4-mini", generationMode: "quality" });
+    expect(createProvider("openai", { model: "gpt-6-luna" }).model).toBe("gpt-6-luna");
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
+
 it("scales reasoning by mode and target count only for supported OpenAI generation requests", async () => {
   const { calls, fetchImpl } = fakeFetch(400, { error: { message: "test response" } });
   vi.stubGlobal("fetch", fetchImpl);
@@ -31,10 +45,10 @@ it("scales reasoning by mode and target count only for supported OpenAI generati
       [DEFAULT_OPENAI_MODEL, "assertloom_repairs"],
       [DEFAULT_OPENAI_MODEL, "assertloom_syntax_fixes"],
       ["other-model", "assertloom_tests"],
-      ["gpt-6-luna", "assertloom_tests", 1, "fast"],
-      ["gpt-6-luna", "assertloom_tests", 2, "quality"],
-      ["gpt-6-luna", "assertloom_tests", 5],
-      ["gpt-6-luna", "assertloom_repairs", 1, "fast"],
+      ["gpt-5.4-mini", "assertloom_tests", 1, "fast"],
+      ["gpt-5.4-mini", "assertloom_tests", 2, "quality"],
+      ["gpt-5.4-mini", "assertloom_tests", 5],
+      ["gpt-5.4-mini", "assertloom_repairs", 1, "fast"],
     ] as const) {
       const provider = new OpenAIProvider(model, "test-key", mode);
       await expect(provider.generateStructured({ ...request, schemaName, targetCount })).rejects.toThrow(ProviderError);

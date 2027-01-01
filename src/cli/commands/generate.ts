@@ -143,7 +143,7 @@ export function registerGenerateCommand(program: Command): void {
     .argument("<file>", "path to a JavaScript or TypeScript source file")
     .addOption(new Option("--provider <name>", "LLM provider").choices(PROVIDERS).default("openai"))
     .addOption(new Option("--fast", "disable extra generation reasoning on gpt-5.4-mini or gpt-6-luna").conflicts("quality"))
-    .addOption(new Option("--quality", "use adaptive generation reasoning on gpt-5.4-mini (default) or gpt-6-luna").conflicts("fast"))
+    .addOption(new Option("--quality", "use adaptive generation reasoning on gpt-6-luna (default) or gpt-5.4-mini").conflicts("fast"))
     .option("--model <model>", "model name (default: $ASSERTLOOM_MODEL or the provider default)")
     .option("--base-url <url>", "server URL for --provider openai-compatible (default: $ASSERTLOOM_BASE_URL)")
     .option("--out <path>", "where to write the tests (default: <file>.test.preview.<ext>, promoted to <file>.test.<ext> when all pass)")

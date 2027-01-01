@@ -11,7 +11,7 @@ inputs:
     description: "LLM provider: openai, anthropic, or openai-compatible."
     default: openai
   model:
-    description: Model name. Empty uses the provider default (gpt-5.4-mini for openai, claude-haiku-5-5 for anthropic). Required for openai-compatible.
+    description: Model name. Empty uses the provider default (gpt-6-luna for openai, claude-haiku-5-5 for anthropic). Required for openai-compatible.
     default: ""
   api-key:
     description: API key for the provider. Pass it from a secret, for example `secrets.OPENAI_API_KEY`. Optional for openai-compatible servers that need none.
@@ -75,7 +75,7 @@ inputs:
     default: "false"
   assertloom-version:
     description: Exact Assertloom version installed from npm. Keep the default, which matches this action's release.
-    default: "0.8.0"
+    default: "0.9.0"
   assertloom-tarball:
     description: Path to a local Assertloom .tgz to install instead of the npm release. For testing the action before a release.
     default: ""

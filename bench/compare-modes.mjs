@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 
-const selection = process.argv[2] ?? "gpt-5.4-mini";
+const selection = process.argv[2] ?? "gpt-6-luna";
 const models = ["gpt-5.4-mini", "gpt-6-luna"];
 assert(selection === "--all" || models.includes(selection), "Expected gpt-5.4-mini, gpt-6-luna or --all");
 const root = new URL("./results/", import.meta.url);

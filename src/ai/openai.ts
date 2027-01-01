@@ -2,9 +2,9 @@ import OpenAI from "openai";
 import { zodTextFormat } from "openai/helpers/zod";
 import { ProviderError, type GenerationMode, type LLMProvider, type StructuredRequest, type StructuredResponse } from "./provider.js";
 
-export const DEFAULT_OPENAI_MODEL = "gpt-5.4-mini";
+export const DEFAULT_OPENAI_MODEL = "gpt-6-luna";
 
-const MODE_MODELS: readonly string[] = [DEFAULT_OPENAI_MODEL, "gpt-6-luna"];
+const MODE_MODELS: readonly string[] = [DEFAULT_OPENAI_MODEL, "gpt-5.4-mini"];
 
 export class OpenAIProvider implements LLMProvider {
   readonly name = "openai";

@@ -62,7 +62,7 @@ jobs:
       # Generated tests import your code, so its dependencies must be installed.
       - run: npm ci
 
-      - uses: Ish0212/Assertloom@v0.8.0 # or pin a full commit SHA
+      - uses: Ish0212/Assertloom@v0.9.0 # or pin a full commit SHA
         with:
           api-key: ${{ secrets.OPENAI_API_KEY }}
           files: ${{ inputs.files }}
@@ -78,7 +78,7 @@ Requirements: Node.js 22 or newer on the runner (the action checks and stops wit
 
 ### Pinning
 
-`Ish0212/Assertloom@v0.8.0` runs the action as released in that tag, and the action installs exactly `assertloom@0.8.0` from npm. It never installs a range or `latest`. For the strongest guarantee against a moved tag, pin the commit SHA of the release instead: `Ish0212/Assertloom@<40-character SHA> # v0.8.0`.
+`Ish0212/Assertloom@v0.9.0` runs the action as released in that tag, and the action installs exactly `assertloom@0.9.0` from npm. It never installs a range or `latest`. For the strongest guarantee against a moved tag, pin the commit SHA of the release instead: `Ish0212/Assertloom@<40-character SHA> # v0.9.0`.
 
 ## Secrets
 
@@ -91,7 +91,7 @@ The provider key is passed explicitly with `api-key`. The action never reads sec
 For Anthropic:
 
 ```yaml
-      - uses: Ish0212/Assertloom@v0.8.0
+      - uses: Ish0212/Assertloom@v0.9.0
         with:
           provider: anthropic
           api-key: ${{ secrets.ANTHROPIC_API_KEY }}
@@ -100,7 +100,7 @@ For Anthropic:
 For an OpenAI-compatible server (OpenRouter, a self-hosted vLLM, and so on), a model and a token limit are required because these models have no known price:
 
 ```yaml
-      - uses: Ish0212/Assertloom@v0.8.0
+      - uses: Ish0212/Assertloom@v0.9.0
         with:
           provider: openai-compatible
           base-url: https://openrouter.ai/api/v1
@@ -121,7 +121,7 @@ How the key is handled:
 | Input | Default | Description |
 | --- | --- | --- |
 | `provider` | `openai` | `openai`, `anthropic`, or `openai-compatible` |
-| `model` | provider default | `gpt-5.4-mini` for openai, `claude-haiku-5-5` for anthropic. Required for openai-compatible. |
+| `model` | provider default | `gpt-6-luna` for openai, `claude-haiku-5-5` for anthropic. Required for openai-compatible. |
 | `api-key` | | Provider API key, from a secret |
 | `base-url` | | Server URL for openai-compatible |
 | `files` | | Newline-separated files to process instead of the pull request diff |
@@ -226,11 +226,11 @@ It contains no source files, environment files, `node_modules`, or secrets. To u
 ```jsonc
 {
   "schemaVersion": 1,
-  "assertloom": "0.8.0",
+  "assertloom": "0.9.0",
   "mode": "pull-request",            // or "files"
-  "provider": "openai", "model": "gpt-5.4-mini",
+  "provider": "openai", "model": "gpt-6-luna", "generationMode": "quality",
   "limits": { "maxFiles": 10, "maxCostUsd": 1, "maxTokens": null, "maxAttempts": 3, "timeoutSeconds": 120 },
-  "budget": { "exhausted": false, "costKnown": true, "spentUsd": 0.0126, "tokens": { "input": 7200, "output": 1600 } },
+  "budget": { "exhausted": false, "costKnown": true, "spentUsd": 0.00152, "tokens": { "input": 7200, "output": 1600 } },
   "totals": { "files": { ... }, "tests": { ... }, "regressions": 0, "infrastructureFailures": 0, "durationMs": 10500 },
   "policy": { "failOn": "errors", "failed": false, "reasons": [] },
   "files": [
@@ -284,9 +284,9 @@ This summary came from running the action's command on the consumer fixture in t
 > | Regressions (reverted repair rounds) | 0 |
 > | Infrastructure failures | 0 |
 > | Runtime | 10.5s |
-> | Model | gpt-5.4-mini (openai) |
+> | Model | gpt-6-luna (openai) |
 > | Tokens (in / out) | 7,200 / 1,600 |
-> | Estimated cost | ≈$0.01 |
+> | Estimated cost | ≈$0.0015 |
 >
 > ### Files
 >
@@ -303,9 +303,9 @@ This summary came from running the action's command on the consumer fixture in t
 The action runs `assertloom ci`, which you can also run yourself from a repository checkout:
 
 ```bash
-npx assertloom@0.8.0 ci --base origin/main --max-cost 0.25         # files changed since origin/main
-npx assertloom@0.8.0 ci --files "src/price.ts" --out /tmp/assertloom
-npx assertloom@0.8.0 ci --base origin/main --dry-run                # which files would be processed; no key needed
+npx assertloom@0.9.0 ci --base origin/main --max-cost 0.25         # files changed since origin/main
+npx assertloom@0.9.0 ci --files "src/price.ts" --out /tmp/assertloom
+npx assertloom@0.9.0 ci --base origin/main --dry-run                # which files would be processed; no key needed
 ```
 
 Results go to `assertloom-report/` by default (`--out` to change it). Assertloom only writes into an empty directory or one holding a previous report. Run `assertloom ci --help` for every option; each input above has a matching flag.
