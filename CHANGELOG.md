@@ -2,6 +2,12 @@
 
 All notable changes to Assertloom are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+### Added
+
+- Add a troubleshooting section to `README.md` covering missing provider API keys, `--max-cost` budget limits, existing test files without `--force`, and unsupported file extensions.
+
 ## 0.10.0 - Unreleased
 
 - Reset mocked filesystem reads and access checks to missing-file behavior and isolate environment variables per test.
