@@ -1,5 +1,5 @@
 name: Assertloom
-description: Generate, run, and repair tests for JavaScript and TypeScript files changed in a pull request, and upload them for review.
+description: Generate and run tests for JavaScript and TypeScript files changed in a pull request, and upload them for review.
 author: Ish0212
 branding:
   icon: check-circle
@@ -47,8 +47,8 @@ inputs:
     description: Shared token limit for the whole run. Required for models without a known price (openai-compatible); monetary cost is then reported as unknown.
     default: ""
   max-attempts:
-    description: Repair rounds per file (0-3).
-    default: "3"
+    description: Automatic repair rounds per file (0-3). Zero preserves failures for human review.
+    default: "0"
   timeout:
     description: Time limit in seconds for each test run.
     default: "120"
@@ -75,7 +75,7 @@ inputs:
     default: "false"
   assertloom-version:
     description: Exact Assertloom version installed from npm. Keep the default, which matches this action's release.
-    default: "0.6.0"
+    default: "0.7.0"
   assertloom-tarball:
     description: Path to a local Assertloom .tgz to install instead of the npm release. For testing the action before a release.
     default: ""

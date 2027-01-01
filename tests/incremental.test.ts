@@ -3,6 +3,8 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { validateSourceFile } from "../src/cli/validateFile.js";
+import { GENERATION_SYSTEM_PROMPT } from "../src/ai/prompts.js";
+import { openCache } from "../src/generator/incremental.js";
 import { generateTests } from "../src/generator/index.js";
 import { FakeProvider } from "./helpers/fakeProvider.js";
 
@@ -26,6 +28,25 @@ async function populate() {
   await result.saveCache!(result.suites);
   return options;
 }
+
+it("ignores valid 0.6.0 cache entries created before human review became the default", async () => {
+  const source = await validateSourceFile(file);
+  const fake = provider();
+  const seed = await generateTests({ source, provider: provider() });
+  const settings = [
+    "0.6.0", GENERATION_SYSTEM_PROMPT, fake.name, fake.model, undefined,
+    seed.testPath, seed.mocks.summary, seed.mocks.setup, undefined, undefined, undefined,
+  ];
+  const legacy = () => openCache(source, code, seed.suites.map(s => s.binding), settings, cacheDir);
+  await (await legacy()).save(seed.suites);
+  expect((await legacy()).hits).toHaveLength(3);
+
+  const current = await generateTests({ source, provider: fake, incremental: true, cacheDir });
+  expect(current.reused).toEqual([]);
+  expect(fake.requests).toHaveLength(1);
+  await current.saveCache!(current.suites);
+  expect(await readdir(cacheDir)).toHaveLength(2);
+});
 
 it("reuses validated suites without a model call and invalidates transitive callers", async () => {
   const options = await populate();

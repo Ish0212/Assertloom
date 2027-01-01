@@ -5,6 +5,7 @@ import type { LLMProvider, TokenUsage } from "../ai/provider.js";
 import { analyzeSource } from "../analyzer/index.js";
 import { validateSourceFile } from "../cli/validateFile.js";
 import { BudgetExceededError, generateTests, previewPathFor, writeTestFile, type GenerationResult } from "../generator/index.js";
+import { REPAIR_WARNING, reviewFailures } from "../repair/review.js";
 import { repairTests, summarize, type RepairResult } from "../repair/index.js";
 import type { RunSummary } from "../repair/repairLoop.js";
 import { runJest, withSourceProtection, type RunResult } from "../runner/index.js";
@@ -22,6 +23,7 @@ export interface FileReport {
   accepted: number;
   rejected: number;
   sourceUnchanged?: boolean;
+  review?: ReturnType<typeof reviewFailures>;
   initial?: RunSummary;
   final?: RunSummary;
   /** Tests that failed on the first run and pass at the end. Skips and removals are counted separately. */
@@ -204,6 +206,10 @@ async function processFile(candidate: Candidate, report: FileReport, options: Ru
       : await runTests(previewPath, absolute);
     report.sourceUnchanged = !firstRun.sourceRestored;
     report.initial = summarize(firstRun);
+    if (firstRun.failed) {
+      report.review = reviewFailures(firstRun);
+      options.log?.("Human review required. " + REPAIR_WARNING);
+    }
     let finalRun = firstRun;
     let content = generation.content;
     let repair: RepairResult | undefined;
@@ -239,6 +245,7 @@ async function processFile(candidate: Candidate, report: FileReport, options: Ru
       report.stopReason = firstRun.status === "passed" ? "all-passing" : firstRun.status === "failed" ? "not-repaired" : "unrepairable";
     }
 
+    if (report.review) report.review = reviewFailures(firstRun, finalRun);
     report.final = summarize(finalRun);
     report.repaired = countRepaired(firstRun, finalRun);
     if (finalRun.infra) {
