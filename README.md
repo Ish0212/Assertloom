@@ -45,7 +45,7 @@ The extra passes share the command's model budget. Mutation testing runs Jest se
 npx assertloom generate src/utils.ts --incremental --report results.json
 ```
 
-The first successful run caches active test cases in `~/.cache/assertloom`. Later runs validate cached cases, request missing targets, and rerun the combined suite. A complete hit skips the initial generation call. Repairs and optional strengthening passes may still use the model. Provider configuration is still required. Use `--existing` alone to consider handwritten tests without caching.
+After upgrading from 0.6.0, the first incremental run regenerates tests because older caches may contain automatically repaired expectations. The first successful run without initial failures caches active test cases in `~/.cache/assertloom`. Later runs validate cached cases, request missing targets, and rerun the combined suite. A complete hit skips the initial generation call. Repairs and optional strengthening passes may still use the model. Provider configuration is still required. Use `--existing` alone to consider handwritten tests without caching.
 
 - The cache contains generated test code in plain text. Keep it private. Delete the cache directory to clear it. Dry runs and unexecuted previews do not populate it.
 - Changes to independent top-level function bodies invalidate those functions and directly referenced callers transitively. Shared code or signature changes can invalidate the whole file. Classes and unrecognized forms use conservative whole-file keys. This is static analysis of one file. Imported modules and dynamic calls are not tracked across files.

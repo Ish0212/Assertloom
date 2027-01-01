@@ -500,6 +500,28 @@ describe("summary and policy", () => {
 });
 
 describe("assertloom ci end to end (fake model, real Jest)", () => {
+  it("reports skipped and removed failures with their original classifications", async () => {
+    const provider = new ScriptedProvider(r => isRepair(r) ? { repairs: [
+      { functionName: "applyDiscount", name: "applies a discount", action: "skip", body: "", reason: "Possible bug" },
+      { functionName: "formatPrice", name: "formats cents", action: "remove", body: "", reason: "Unreliable" },
+    ] } : fixtureGeneration(r.prompt), "gpt-5.4-mini");
+    const out = path.join(await tempDir(), "report");
+    await runCi(baseOptions({ files: "src/pricing.js", out, workingDirectory: repo, maxAttempts: "1" }), {
+      createProvider: () => provider, runTests: fakeRunner(["applies a discount", "formats cents"]), log: () => {},
+    });
+    const report = JSON.parse(await readFile(path.join(out, "report.json"), "utf8")) as CiReport;
+    expect(report.files[0]).toMatchObject({
+      flaggedAsSourceBugs: 1, removed: 1, repaired: 0,
+      review: [
+        { name: "applies a discount", category: "assertion", finalStatus: "skipped" },
+        { name: "formats cents", category: "assertion", finalStatus: "missing" },
+      ],
+    });
+    const summary = await readFile(path.join(out, "summary.md"), "utf8");
+    expect(summary).toContain("applies a discount | assertion | skipped");
+    expect(summary).toContain("formats cents | assertion | missing");
+  });
+
   it("keeps failures active by default and flags them for human review", async () => {
     const provider = new ScriptedProvider(r => fixtureGeneration(r.prompt), "gpt-5.4-mini");
     const out = path.join(await tempDir(), "report");

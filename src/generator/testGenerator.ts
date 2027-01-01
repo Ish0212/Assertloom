@@ -27,6 +27,8 @@ export class GenerationError extends UserError {}
 /** The next model call could exceed the spending limit, so it was not made. */
 export class BudgetExceededError extends GenerationError {}
 
+// Bump when the acceptance policy changes. Earlier caches may contain auto-repaired assertions.
+const CACHE_VERSION = "0.7.0";
 const MAX_SOURCE_CHARS = 60_000;
 const MAX_OUTPUT_TOKENS = 32_000;
 
@@ -89,7 +91,7 @@ async function prepareGeneration(options: GenerationOptions, testPath: string) {
   const redacted = redactSecrets(code);
   const existing = options.existing ? await existingTests(source) : undefined;
   const cache = options.incremental && !options.guidance ? await openCache(source, code, plan.bindings, [
-    "0.6.0", GENERATION_SYSTEM_PROMPT, options.provider.name, options.provider.model, options.endpoint,
+    CACHE_VERSION, GENERATION_SYSTEM_PROMPT, options.provider.name, options.provider.model, options.endpoint,
     testPath, mocks.summary, mocks.setup, options.mock, options.keepReal, existing?.titles,
   ], options.cacheDir) : undefined;
   const cached = (cache?.hits ?? []).filter(suite => {

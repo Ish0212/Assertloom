@@ -7,6 +7,7 @@ All notable changes to Assertloom are documented here. The format follows [Keep 
 ### Changed
 
 - Generated failures stay active for human review by default in the CLI and GitHub Action. To restore the previous automatic repair behavior, pass `--max-attempts 3` or set the action input `max-attempts: "3"`.
+- Incremental generation ignores caches from 0.6.0 because they may contain automatically repaired expectations. The first run after upgrading regenerates those suites.
 - Review guidance and initial failures remain visible in reports after optional repairs. Generation skips cache writes for suites with initial failures.
 - Refresh the package listing and document how to distinguish incorrect test expectations from implementation defects.
 

@@ -37,3 +37,39 @@ it("leaves a boundary failure active and requests human review without a repair 
     await rm(dir, { recursive: true, force: true });
   }
 }, 120000);
+
+it("does not cache a passing repair that changed the expected boundary result", async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "assertloom-repaired-cache-"));
+  const file = path.join(dir, "age.ts");
+  const report = path.join(dir, "report.json");
+  const previous = process.exitCode;
+  try {
+    const home = path.join(dir, "home");
+    vi.spyOn(os, "homedir").mockReturnValue(home);
+    await writeFile(file, "export function adult(age: number) { return age > 18; }");
+    const fake = new FakeProvider(req => req.schemaName === "assertloom_repairs"
+      ? { repairs: [{ functionName: "adult", name: "accepts 18", action: "fix",
+          body: "expect(adult(18)).toBe(false);", reason: "Matches the current implementation." }] }
+      : { suites: [{ functionName: "adult", cases: [
+          { name: "accepts 18", category: "edge", body: "expect(adult(18)).toBe(true);" },
+        ] }] });
+    vi.spyOn(ai, "createProvider").mockReturnValue(fake);
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const args = ["generate", file, "--incremental", "--report", report];
+    await createProgram().parseAsync([...args, "--max-attempts", "1"], { from: "user" });
+    expect(JSON.parse(await readFile(report, "utf8"))).toMatchObject({
+      initial: { failed: 1 }, final: { passed: 1 }, reviewRequired: true,
+      review: [{ name: "accepts 18", category: "assertion", finalStatus: "passed" }],
+    });
+    await expect(readdir(path.join(home, ".cache", "assertloom"))).rejects.toMatchObject({ code: "ENOENT" });
+
+    // A new invocation must ask for fresh cases instead of reusing the repaired expectation.
+    await createProgram().parseAsync([...args, "--dry-run"], { from: "user" });
+    expect(fake.requests.map(r => r.schemaName)).toEqual(["assertloom_tests", "assertloom_repairs", "assertloom_tests"]);
+  } finally {
+    process.exitCode = previous;
+    vi.restoreAllMocks();
+    await rm(dir, { recursive: true, force: true });
+  }
+}, 120000);
