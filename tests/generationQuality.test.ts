@@ -1,7 +1,8 @@
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, expect, it } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { OpenAIProvider } from "../src/ai/openai.js";
 import { Budget } from "../src/ai/pricing.js";
 import { ProviderError } from "../src/ai/provider.js";
 import { validateSourceFile } from "../src/cli/validateFile.js";
@@ -241,3 +242,47 @@ it("identifies branch options and distinguishes encoded input from validation of
   const run = await runJest({ sourcePath: source.absolutePath, testPath: generated.testPath });
   expect(run).toMatchObject({ status: "passed", passed: 3 });
 }, 90000);
+
+it.each([
+  "expect(f(1)).toBe(false);",
+  "expect(f(-1)).toBe(true);",
+  "expect(f(-1)).not.toBe(false);",
+  "expect(f(1)).toBe(true);",
+])("leaves semantic changes rejected for review: %s", async body => {
+  const provider = new FakeProvider(req => req.schemaName === "assertloom_tests"
+    ? batch(good, "expect(f(-1 as any)).toBe(false);")
+    : { fixes: [{ id: 0, body }] });
+  const result = await generateTests({ source: await fixture(), provider });
+  expect(result.syntaxRetry?.recovered).toBe(0);
+  expect(result.suites[0].cases.map(c => c.body)).toEqual([good]);
+  expect(result.rejected[0].reason).toContain("review manually");
+});
+
+it("counts truncated OpenAI retry usage once in both the report and shared budget", async () => {
+  const response = (status: string, text: string, input_tokens: number, output_tokens: number) =>
+    new Response(JSON.stringify({
+      object: "response", status, model: "gpt-6-luna", usage: { input_tokens, output_tokens },
+      output: [{ type: "message", content: [{ type: "output_text", text }] }],
+    }), { headers: { "Content-Type": "application/json" } });
+  vi.stubGlobal("fetch", vi.fn()
+    .mockResolvedValueOnce(response("completed", JSON.stringify(batch(good, broken)), 100, 50))
+    .mockResolvedValueOnce(response("incomplete", '{"fixes":[', 101, 1000)));
+  try {
+    const provider = new OpenAIProvider("gpt-6-luna", "test-key");
+    const budget = new Budget(provider.model, 1);
+    const result = await generateTests({ source: await fixture(), provider, budget });
+    expect(result.syntaxRetry?.status).toBe("provider-error");
+    expect(result.usage).toEqual({ inputTokens: 201, outputTokens: 1050 });
+    expect(budget.usage).toEqual(result.usage);
+    expect(budget.allows({ inputTokens: 0, outputTokens: 1999000 })).toBe(false);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it("blocks further spending if a failed request has no usage data", async () => {
+  const provider = new FakeProvider(() => { throw new ProviderError("timeout"); });
+  const budget = new Budget(provider.model, 1);
+  await expect(generateTests({ source: await fixture(), provider, budget })).rejects.toThrow("timeout");
+  expect(budget.allows({ inputTokens: 1, outputTokens: 1 })).toBe(false);
+});

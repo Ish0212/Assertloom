@@ -35,7 +35,7 @@ export class OpenAIProvider implements LLMProvider {
       const checkExpectations = this.generationMode !== undefined && request.schemaName === "assertloom_tests";
       // Reasoning tokens share the output limit with every generated suite.
       const effort = this.generationMode === "fast" ? "none" : (request.targetCount ?? 1) > 4 ? "low" : "medium";
-      response = await this.client.responses.parse({
+      response = await this.client.responses.create({
         model: this.model,
         // Keep repairs, syntax retries and other models on their provider defaults.
         ...(checkExpectations ? { reasoning: { effort } } : {}),
@@ -54,25 +54,29 @@ export class OpenAIProvider implements LLMProvider {
       throw new ProviderError(`OpenAI request failed: ${(error as Error).message}`);
     }
 
+    const usage = response.usage && {
+      inputTokens: response.usage.input_tokens ?? 0,
+      outputTokens: response.usage.output_tokens ?? 0,
+    };
     if (response.status === "incomplete") {
-      throw new ProviderError(`OpenAI response was cut off (${response.incomplete_details?.reason ?? "unknown reason"}).`);
+      throw new ProviderError(`OpenAI response was cut off (${response.incomplete_details?.reason ?? "unknown reason"}).`, usage);
     }
-    if (response.output_parsed == null) {
-      throw new ProviderError("OpenAI returned no structured output (the model may have refused the request).");
+    // Parse only after reading usage, including truncated or malformed responses.
+    let output: unknown;
+    try {
+      output = JSON.parse(response.output_text);
+    } catch {
+      throw new ProviderError("OpenAI returned no structured output (the model may have refused the request).", usage);
     }
-
-    const parsed = request.schema.safeParse(response.output_parsed);
+    const parsed = request.schema.safeParse(output);
     if (!parsed.success) {
-      throw new ProviderError(`OpenAI returned output that does not match the ${request.schemaName} schema: ${parsed.error.message}`);
+      throw new ProviderError(`OpenAI returned output that does not match the ${request.schemaName} schema: ${parsed.error.message}`, usage);
     }
 
     return {
       data: parsed.data,
       model: response.model,
-      usage: {
-        inputTokens: response.usage?.input_tokens ?? 0,
-        outputTokens: response.usage?.output_tokens ?? 0,
-      },
+      usage: usage ?? { inputTokens: 0, outputTokens: 0 },
     };
   }
 }

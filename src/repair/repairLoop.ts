@@ -2,7 +2,7 @@ import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import { promptTokens, type Budget } from "../ai/pricing.js";
 import { buildRepairPrompt, REPAIR_SYSTEM_PROMPT, type RepairTarget } from "../ai/prompts.js";
-import type { LLMProvider, TokenUsage } from "../ai/provider.js";
+import { requestStructured, type LLMProvider, type TokenUsage } from "../ai/provider.js";
 import { checkBody, renderTestFile, type ValidatedSuite } from "../generator/index.js";
 import { runJest, withSourceProtection, type RunResult, type TestOutcome } from "../runner/index.js";
 import type { FileAnalysis, SupportedExtension } from "../types/index.js";
@@ -166,7 +166,7 @@ export async function repairTests(options: RepairOptions): Promise<RepairResult>
     const response = await traceModelCall(
       provider,
       "repair",
-      () => provider.generateStructured({
+      () => requestStructured(provider, options.budget, {
         system: REPAIR_SYSTEM_PROMPT,
         prompt,
         schema: RepairSchema,
@@ -175,7 +175,6 @@ export async function repairTests(options: RepairOptions): Promise<RepairResult>
       }),
       attempt.attempt,
     );
-    options.budget?.add(response.usage);
     attempt.usage = response.usage;
     usage.inputTokens += response.usage.inputTokens;
     usage.outputTokens += response.usage.outputTokens;

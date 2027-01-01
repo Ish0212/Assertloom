@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { GENERATION_SYSTEM_PROMPT, buildGenerationPrompt } from "../ai/prompts.js";
 import { formatUsd, promptTokens, type Budget } from "../ai/pricing.js";
-import type { LLMProvider, TokenUsage } from "../ai/provider.js";
+import { requestStructured, type LLMProvider, type TokenUsage } from "../ai/provider.js";
 import { redactSecrets } from "../ai/redact.js";
 import { analyzeSource, parseSource } from "../analyzer/index.js";
 import { UserError } from "../errors.js";
@@ -163,7 +163,7 @@ async function generateTestsInner(options: GenerationOptions): Promise<Generatio
   }
 
   const response = missing.length ? await traceModelCall(provider, "generate", () =>
-    provider.generateStructured({
+    requestStructured(provider, budget, {
       system: GENERATION_SYSTEM_PROMPT,
       prompt,
       schema: GenerationSchema,
@@ -172,7 +172,6 @@ async function generateTestsInner(options: GenerationOptions): Promise<Generatio
       maxOutputTokens: MAX_OUTPUT_TOKENS,
     }),
   ) : { data: { suites: [] }, usage: { inputTokens: 0, outputTokens: 0 }, model: provider.model };
-  budget?.add(response.usage);
 
   const fresh = response.data.suites.filter(s => !cached.has(s.functionName));
   const usage = { ...response.usage };
