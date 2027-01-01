@@ -288,3 +288,81 @@ it("reserves the approved request amount if a failed request has no usage data",
   expect(budget.allows({ inputTokens: 1, outputTokens: 1 })).toBe(true);
   expect(budget.allows({ inputTokens: 1, outputTokens: budget.maxTokens - 1 })).toBe(false);
 });
+
+it("resets filesystem defaults and environment variables between real Jest cases", async () => {
+  const source = await fixture([
+    "const fs = require('node:fs');",
+    "exports.f = function f(x) {",
+    "  if (process.env.OVERRIDE) return process.env.OVERRIDE;",
+    "  if (x && !fs.existsSync(x)) return 'missing';",
+    "  try { return fs.readFileSync(x || 'fallback', 'utf8'); } catch (e) { return e.code; }",
+    "};",
+  ].join("\n"));
+  const provider = new FakeProvider(batch(
+    "fs.existsSync.mockReturnValue(true); fs.readFileSync.mockReturnValue('ok'); expect(f('x')).toBe('ok');",
+    "process.env.OVERRIDE = 'custom'; expect(f('x')).toBe('custom');",
+    "expect(f('x')).toBe('missing');",
+    "expect(f('')).toBe('ENOENT');",
+  ));
+  const generated = await generateTests({ source, provider });
+  expect(provider.requests[0].prompt).toContain("return e.code; [caught error outcome]");
+  await writeFile(generated.testPath, generated.content);
+  expect(await runJest({ sourcePath: source.absolutePath, testPath: generated.testPath }))
+    .toMatchObject({ status: "passed", passed: 4 });
+}, 90000);
+
+it("exposes only real local instanceof constructors and exercises both outcomes", async () => {
+  await writeFile(path.join(dir, "box.js"), "module.exports = class Box { constructor(x) { this.x = x; } };");
+  const source = await fixture("const Box = require('./box'); exports.f = x => x instanceof Box ? x.x : x;");
+  const provider = new FakeProvider(batch("expect(f(new Box(2))).toBe(2);", good));
+  const generated = await generateTests({ source, provider });
+  expect(provider.requests[0].prompt).toContain("Real constructor Box");
+  expect(provider.requests[0].prompt).not.toContain("Unavailable constructors: Box");
+  await writeFile(generated.testPath, generated.content);
+  expect(await runJest({ sourcePath: source.absolutePath, testPath: generated.testPath }))
+    .toMatchObject({ status: "passed", passed: 2 });
+  const mocked = await generateTests({ source, provider: new FakeProvider(batch(good)), mock: ["./box"] });
+  expect(mocked.mocks.constructors).toEqual([]);
+}, 90000);
+
+it("distinguishes direct throws, async rejections and null object guards", async () => {
+  const source = await fixture("export async function f(x) { if (typeof x !== 'object') throw new TypeError('bad input'); return x; }");
+  const provider = new FakeProvider(batch("await expect(f(1)).rejects.toThrow('bad input');"));
+  await generateTests({ source, provider });
+  expect(provider.requests[0].prompt).toContain("new TypeError('bad input') [await rejection unless caught]");
+  expect(provider.requests[0].system).toContain("null and arrays pass the object check");
+});
+
+it("keeps the nine original pins at the front of the 25-package suite", async () => {
+  const { TARGETS, BASELINE_TARGETS } = await import("../bench/targets.js");
+  expect(BASELINE_TARGETS).toHaveLength(9);
+  expect(TARGETS.slice(0, 9)).toEqual(BASELINE_TARGETS);
+  expect(TARGETS).toHaveLength(25);
+  expect(new Set(TARGETS.map(t => t.package.split("@")[0])).size).toBe(25);
+  for (const target of TARGETS) expect(target.package).toMatch(/@\d+\.\d+\.\d+$/);
+});
+
+it("handles named and promised filesystem access without leaking failures", async () => {
+  const source = await fixture([
+    "const { existsSync: present } = require('fs');",
+    "const fs = require('node:fs/promises');",
+    "exports.f = async function f(x) { if (!present(x)) return false; await fs.access(x); return true; };",
+  ].join("\n"));
+  const provider = new FakeProvider(batch(
+    "present.mockReturnValue(true); fs.access.mockResolvedValue(undefined); await expect(f('x')).resolves.toBe(true);",
+    "present.mockReturnValue(true); await expect(f('x')).rejects.toMatchObject({ code: 'ENOENT' });",
+    "await expect(f('x')).resolves.toBe(false);",
+  ));
+  const generated = await generateTests({ source, provider });
+  await writeFile(generated.testPath, generated.content);
+  expect(await runJest({ sourcePath: source.absolutePath, testPath: generated.testPath }))
+    .toMatchObject({ status: "passed", passed: 3 });
+}, 90000);
+
+it("warns about truthy empty results at negated property guards", async () => {
+  const source = await fixture("export function f(result) { if (!result.data) throw new Error('missing'); return result.data; }");
+  const provider = new FakeProvider(batch("expect(f({ data: {} })).toEqual({});"));
+  await generateTests({ source, provider });
+  expect(provider.requests[0].prompt).toContain("Empty objects and arrays are truthy");
+  expect(provider.requests[0].prompt).toContain("new Error('missing') [wrap the call unless caught]");
+});
