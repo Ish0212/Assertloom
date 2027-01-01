@@ -8,6 +8,6 @@
     "generate": "assertloom generate src/cart.js && assertloom generate src/rates.js && assertloom generate src/config.js"
   },
   "devDependencies": {
-    "assertloom": "^0.1.0"
+    "assertloom": "^0.7.0"
   }
 }

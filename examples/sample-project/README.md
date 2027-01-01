@@ -7,6 +7,23 @@ A small store backend for trying Assertloom. Each file has no tests yet, and eac
 | `src/cart.js` | Subtotals, discount codes, price formatting | Pure logic with edge cases and thrown errors |
 | `src/rates.js` | Exchange rates over HTTP with `fetch` | Mocking global `fetch`, success and failure responses |
 | `src/config.js` | Reads `store.json` with `fs/promises` | Mocking the file system, missing-file fallback, validation errors |
+| `src/stock.js` | Reserves units from a stock count | Constructor validation and state across calls |
+
+## Try a class
+
+From `examples/sample-project`, run `npm install`, then inspect the class without an API key:
+
+```bash
+npx assertloom analyze src/stock.js
+```
+
+Look for the constructor and the `reserve` method. With `OPENAI_API_KEY` set, run:
+
+```bash
+npx assertloom generate src/stock.js
+```
+
+Check whether the generated tests exercise two reservations on the same instance. Starting with three units, reserving two should succeed. A second request for two should fail and leave one unit available.
 
 ## Try it
 
