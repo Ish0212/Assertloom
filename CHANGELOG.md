@@ -8,12 +8,15 @@ All notable changes to Assertloom are documented here. The format follows [Keep 
 
 - Add a troubleshooting section to `README.md` covering missing provider API keys, `--max-cost` budget limits, existing test files without `--force`, and unsupported file extensions.
 
+### Fixed
+
+- Track default and named CommonJS class exports without reporting writes to a detached `exports` object.
+
 ## 0.10.0 - Unreleased
 
 - Reset mocked filesystem reads and access checks to missing-file behavior and isolate environment variables per test.
 - Guide generation through catch outcomes, object guards and local constructor branches.
 - Expand the benchmark to 25 pinned packages. Use `--baseline` for the original nine and compare against [four v0.9.0 runs](bench/history/0.9.0-four-runs.md).
-- Cover default and named CommonJS class exports in analyzer tests.
 
 ## 0.9.0 - Unreleased
 

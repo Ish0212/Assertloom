@@ -97,6 +97,7 @@ const isModuleExports = (node: Node) =>
   node.type === "MemberExpression" &&
   node.object.type === "Identifier" &&
   node.object.name === "module" &&
+  (!node.computed || node.property.type === "StringLiteral") &&
   propertyName(node.property) === "exports";
 
 /** Whether any node under `node` passes `test`. */
@@ -197,12 +198,42 @@ function collectCandidates(body: Statement[], returnExports = false): { candidat
   const pendingExports: Array<{ local: string; exported: string }> = [];
   /** Top-level `const name = { ... }` objects, for `module.exports = name` and `exports.x = name.x`. */
   const objects = new Map<string, Expression>();
-  const pendingObjects: string[] = [];
+  // Both names initially point at the same object. Record writes on the
+  // receiver, then expose only the object module.exports refers to at EOF.
+  type ExportObject = { value?: Expression; members: Map<string, Expression> };
+  let current: ExportObject = { members: new Map() };
+  let alias = current;
+  const namedObjects = new Map<string, ExportObject>();
+
+  function assignedObject(expr: Expression): ExportObject {
+    if (isModuleExports(expr)) return current;
+    if (expr.type === "Identifier") {
+      if (expr.name === "exports") return alias;
+      const known = namedObjects.get(expr.name);
+      if (known) return known;
+      const object: ExportObject = { value: expr, members: new Map() };
+      namedObjects.set(expr.name, object);
+      return object;
+    }
+    if (expr.type === "AssignmentExpression" && expr.operator === "=") {
+      const { left, right } = expr;
+      if (isModuleExports(left)) {
+        current = assignedObject(right);
+        return current;
+      }
+      if (left.type === "Identifier" && left.name === "exports") {
+        alias = assignedObject(right);
+        return alias;
+      }
+    }
+    return { value: expr, members: new Map() };
+  }
   const pendingMembers: Array<{ object: string; property: string; exported: string }> = [];
 
-  const addCommonJsObject = (node: Expression) => {
+  const addCommonJsObject = (node: Expression, overridden?: Map<string, Expression>) => {
     if (node.type !== "ObjectExpression") return;
     for (const prop of node.properties) {
+      if (prop.type !== "SpreadElement" && overridden?.has(propertyName(prop.key) ?? "")) continue;
       if (prop.type === "ObjectMethod" && prop.kind === "method") {
         const key = propertyName(prop.key);
         if (key) addCandidate(key, prop, [key]);
@@ -217,14 +248,15 @@ function collectCandidates(body: Statement[], returnExports = false): { candidat
     }
   };
 
-  const exportModule = (value: Expression) => {
+  const exportModule = (value: Expression, overridden?: Map<string, Expression>) => {
     const fn = asFunction(value);
     if (fn) addCandidate(fn.type === "FunctionExpression" && fn.id ? fn.id.name : "default", fn, ["default"]);
     else if (value.type === "ClassExpression") addClass(value.id?.name ?? "default", value, ["default"]);
     else if (value.type === "Identifier") {
       pendingExports.push({ local: value.name, exported: "default" });
-      pendingObjects.push(value.name);
-    } else addCommonJsObject(value);
+      const object = objects.get(value.name);
+      if (object) addCommonJsObject(object, overridden);
+    } else addCommonJsObject(value, overridden);
   };
 
   for (const stmt of body) {
@@ -290,39 +322,33 @@ function collectCandidates(body: Statement[], returnExports = false): { candidat
           }
           break;
         }
-        if (expr.type !== "AssignmentExpression" || expr.operator !== "=" || expr.left.type !== "MemberExpression") break;
-        const { object, property } = expr.left;
-
-        if (isModuleExports(expr.left)) {
-          exportModule(expr.right);
+        if (expr.type !== "AssignmentExpression" || expr.operator !== "=") break;
+        const { left, right } = expr;
+        if (isModuleExports(left) || (left.type === "Identifier" && left.name === "exports")) {
+          assignedObject(expr);
           break;
         }
-
-        const isExportsObject =
-          (object.type === "Identifier" && object.name === "exports") ||
-          (object.type === "MemberExpression" &&
-            object.object.type === "Identifier" &&
-            object.object.name === "module" &&
-            propertyName(object.property) === "exports");
-        const key = !expr.left.computed ? propertyName(property) : undefined;
-        if (!isExportsObject || !key) break;
-
-        const fn = asFunction(expr.right);
-        if (fn) addCandidate(key, fn, [key]);
-        else if (expr.right.type === "ClassExpression") addClass(key, expr.right, [key]);
-        else if (expr.right.type === "Identifier") pendingExports.push({ local: expr.right.name, exported: key });
-        else if (expr.right.type === "MemberExpression" && expr.right.object.type === "Identifier" && !expr.right.computed) {
-          const member = propertyName(expr.right.property);
-          if (member) pendingMembers.push({ object: expr.right.object.name, property: member, exported: key });
-        }
+        if (left.type !== "MemberExpression") break;
+        const { object, property } = left;
+        const receiver = isModuleExports(object) ? current :
+          object.type === "Identifier" && object.name === "exports" ? alias : undefined;
+        const key = !left.computed || property.type === "StringLiteral" ? propertyName(property) : undefined;
+        if (receiver && key) receiver.members.set(key, right);
         break;
       }
     }
   }
 
-  for (const name of pendingObjects) {
-    const object = objects.get(name);
-    if (object) addCommonJsObject(object);
+  if (current.value) exportModule(current.value, current.members);
+  for (const [key, value] of current.members) {
+    const fn = asFunction(value);
+    if (fn) addCandidate(key, fn, [key]);
+    else if (value.type === "ClassExpression") addClass(key, value, [key]);
+    else if (value.type === "Identifier") pendingExports.push({ local: value.name, exported: key });
+    else if (value.type === "MemberExpression" && value.object.type === "Identifier" && !value.computed) {
+      const member = propertyName(value.property);
+      if (member) pendingMembers.push({ object: value.object.name, property: member, exported: key });
+    }
   }
   for (const { object, property, exported } of pendingMembers) {
     const node = objects.get(object);
