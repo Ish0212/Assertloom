@@ -2,17 +2,17 @@
 
 All notable changes to Assertloom are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
-## Unreleased
+## 0.10.1 - 2027-01-02
 
 ### Added
 
-- Add a troubleshooting section to `README.md` covering missing provider API keys, `--max-cost` budget limits, existing test files without `--force`, and unsupported file extensions.
+- Add a troubleshooting section to `README.md` covering missing provider API keys, `--max-cost` budget limits, existing test files without `--force`, and unsupported file extensions. [#14](https://github.com/Ish0212/Assertloom/pull/14)
 
 ### Fixed
 
-- Track default and named CommonJS class exports without reporting writes to a detached `exports` object.
+- Track default and named CommonJS class exports without reporting writes to a detached `exports` object. [#16](https://github.com/Ish0212/Assertloom/pull/16)
 
-## 0.10.0 - Unreleased
+## 0.10.0 - 2027-01-01
 
 - Reset mocked filesystem reads and access checks to missing-file behavior and isolate environment variables per test.
 - Guide generation through catch outcomes, object guards and local constructor branches.

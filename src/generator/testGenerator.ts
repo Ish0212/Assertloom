@@ -30,7 +30,7 @@ export class GenerationError extends UserError {}
 export class BudgetExceededError extends GenerationError {}
 
 // Bump when the acceptance policy changes. Earlier caches may contain auto-repaired assertions.
-const CACHE_VERSION = "0.10.0";
+const CACHE_VERSION = "0.10.1";
 const MAX_SOURCE_CHARS = 60_000;
 const MAX_OUTPUT_TOKENS = 32_000;
 

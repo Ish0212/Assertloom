@@ -360,7 +360,7 @@ Assertloom also runs as a GitHub Action on pull requests. It generates and runs 
         with:
           node-version: 22
       - run: npm ci
-      - uses: Ish0212/Assertloom@v0.10.0
+      - uses: Ish0212/Assertloom@v0.10.1
         with:
           api-key: ${{ secrets.OPENAI_API_KEY }}
           max-cost: "0.50"

@@ -75,7 +75,7 @@ inputs:
     default: "false"
   assertloom-version:
     description: Exact Assertloom version installed from npm. Keep the default, which matches this action's release.
-    default: "0.10.0"
+    default: "0.10.1"
   assertloom-tarball:
     description: Path to a local Assertloom .tgz to install instead of the npm release. For testing the action before a release.
     default: ""
