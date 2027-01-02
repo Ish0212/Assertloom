@@ -1,3 +1,4 @@
+import { createRequire } from "node:module";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { analyzeFile, analyzeSource, ParseError } from "../src/analyzer/index.js";
@@ -264,11 +265,13 @@ describe("analyzer: classes (classes.ts)", async () => {
   });
 });
 
-describe("analyzer: CommonJS classes (classes.cjs)", async () => {
+describe("analyzer: CommonJS classes", async () => {
   const analysis = await analyze("fixtures/analyzer/classes.cjs");
 
   it("reads classes from module.exports objects and assignments", () => {
     expect(analysis.moduleSystem).toBe("commonjs");
+    const runtime = createRequire(import.meta.url)("../fixtures/analyzer/classes.cjs");
+    expect(analysis.classes.flatMap(c => c.exportedAs)).toEqual(Object.keys(runtime));
     expect(analysis.classes.map((c) => [c.name, c.exportedAs])).toEqual([
       ["Stack", ["Stack"]],
       ["Queue", ["Queue"]],
@@ -283,6 +286,75 @@ describe("analyzer: CommonJS classes (classes.cjs)", async () => {
       ["Queue", "enqueue", "method", false],
       ["Helper", "greet", "method", false],
     ]);
+  });
+
+  it("tracks a class assigned to module.exports as the default export", async () => {
+    const direct = await analyze("fixtures/analyzer/default-class.cjs");
+    const defaultExport = { exported: true, exportedAs: ["default"] };
+
+    expect(direct.moduleSystem).toBe("commonjs");
+    expect(direct.classes).toMatchObject([{ name: "Greeter", ...defaultExport }]);
+    expect(fn(direct, "Greeter")).toMatchObject({ className: "Greeter", kind: "constructor", ...defaultExport });
+    expect(fn(direct, "greet")).toMatchObject({ className: "Greeter", kind: "method", ...defaultExport });
+  });
+
+  it("preserves the named export on members of a class assigned to exports.Queue", async () => {
+    const named = await analyze("fixtures/analyzer/named-class.cjs");
+    expect(named.classes).toMatchObject([{ name: "Queue", exported: true, exportedAs: ["Queue"] }]);
+    const namedExport = { className: "Queue", exported: true, exportedAs: ["Queue"] };
+
+    expect(fn(named, "Queue")).toMatchObject({ kind: "constructor", ...namedExport });
+    expect(fn(named, "enqueue")).toMatchObject({ kind: "method", ...namedExport });
+  });
+});
+
+describe("analyzer: CommonJS export identity", () => {
+  const analyzeCjs = (code: string) => analyzeSource(code, {
+    inputPath: "inline.cjs", extension: ".cjs", language: "javascript",
+  });
+
+  it("drops earlier writes and ignores detached exports after module.exports is replaced", () => {
+    const result = analyzeCjs([
+      "class Queue { constructor() {} enqueue() {} }",
+      "exports.before = () => 1;",
+      "module.exports = { active() {} };",
+      "exports.Queue = Queue;",
+      "exports.after = () => 2;",
+      "module.exports.live = () => 3;",
+    ].join("\n"));
+    expect(result.classes[0]).toMatchObject({ exported: false, exportedAs: [] });
+    expect(fn(result, "Queue").exported).toBe(false);
+    expect(fn(result, "enqueue").exported).toBe(false);
+    expect(result.functions.flatMap(f => f.exportedAs)).toEqual(["active", "live"]);
+  });
+
+  it.each([
+    "module.exports = {}; exports = module.exports;",
+    "exports = module.exports = {};",
+    "module.exports = exports = {};",
+    "exports = {}; module.exports = exports;",
+  ])("tracks reattached aliases after %s", setup => {
+    const result = analyzeCjs(setup + " exports.live = () => 1;");
+    expect(fn(result, "live").exportedAs).toEqual(["live"]);
+  });
+
+  it("keeps only the last write to a property of the published object", () => {
+    const result = analyzeCjs([
+      "class Old {} class New {}",
+      "const api = { Item: Old }; exports = api; module.exports = api;",
+      "exports['Item'] = New;",
+    ].join("\n"));
+    expect(result.classes.map(c => c.exportedAs)).toEqual([[], ["Item"]]);
+  });
+
+  it("distinguishes literal export keys from dynamic properties", () => {
+    const result = analyzeCjs("module['exports'].keep = () => 1; module[exports] = {};");
+    expect(fn(result, "keep").exportedAs).toEqual(["keep"]);
+  });
+
+  it("keeps the public object when only the local alias is rebound", () => {
+    const result = analyzeCjs("exports.keep = () => 1; exports = {}; exports.ignore = () => 2;");
+    expect(result.functions.flatMap(f => f.exportedAs)).toEqual(["keep"]);
   });
 });
 

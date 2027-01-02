@@ -27,7 +27,7 @@ class Queue {
 }
 
 module.exports = { Stack };
-exports.Queue = Queue;
+module.exports.Queue = Queue;
 module.exports.Helper = class Helper {
   greet(name) {
     return `hello ${name}`;
